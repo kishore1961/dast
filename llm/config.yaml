@@ -1,0 +1,39 @@
+# ─────────────────────────────────────────────────────────────
+#  LLM Provider Configuration
+# ─────────────────────────────────────────────────────────────
+
+# Supported providers: anthropic, openai
+# Future: vllm, ollama, bedrock, together, groq
+
+# ── Anthropic (Claude) ────────────────────────────────────────
+# provider: anthropic
+# model: claude-3-5-haiku-20241022
+# api_key_env: ANTHROPIC_API_KEY
+# max_tokens: 2048
+# temperature: 0.0
+# base_url: null
+
+# ── OpenAI (GPT) ─────────────────────────────────────────────
+# provider: openai
+# model: gpt-4o
+# api_key_env: OPENAI_API_KEY
+# max_tokens: 2048
+# temperature: 0.0
+# base_url: null
+
+# ── OpenAI-Compatible (vLLM, Ollama, Together, etc.) ─────────
+# provider: openai
+# model: meta-llama/Llama-3-70b
+# api_key_env: VLLM_API_KEY
+# max_tokens: 2048
+# temperature: 0.0
+# base_url: http://localhost:8000/v1
+
+# ── Active Configuration ─────────────────────────────────────
+
+provider: anthropic
+model: claude-3-5-haiku-20241022
+api_key_env: ANTHROPIC_API_KEY
+max_tokens: 2048
+temperature: 0.0
+base_url: null
