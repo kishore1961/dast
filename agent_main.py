@@ -1,3 +1,4 @@
+
 ## agent_main.py
 
 #!/usr/bin/env python3
@@ -959,8 +960,8 @@ Phases:
     parser.add_argument(
         "--model",
         type=str,
-        default="claude-3-5-haiku-20241022",
-        help="Claude model to use (default: claude-3-5-haiku-20241022)"
+        default="claude-sonnet-4-5",
+        help="Claude model to use (default: claude-sonnet-4-5)"
     )
     
     parser.add_argument(
@@ -1187,7 +1188,7 @@ def run_analysis(domain: str, output_dir: str, args) -> tuple:
         api_key=api_key,
         output_dir=output_dir,
         prompts_dir=os.path.join(PROJECT_ROOT, "prompts"),
-        model=args.model if hasattr(args, 'model') and args.model else "claude-3-5-haiku-20241022",
+        model=args.model if hasattr(args, 'model') and args.model else "claude-sonnet-4-5",
         max_iterations=args.max_iterations if hasattr(args, 'max_iterations') and args.max_iterations else 15
     )
     
