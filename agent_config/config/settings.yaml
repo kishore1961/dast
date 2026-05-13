@@ -1,0 +1,100 @@
+### config folder
+
+## settings folder
+
+# settings.yaml - Production Configuration
+# Claude API with key rotation support
+
+current_llm: "claude"
+
+llms:
+  claude:
+    enabled: true
+    keys:
+      - "${CLAUDE_API_KEY_1}"
+      - "${CLAUDE_API_KEY_2}"
+    default_model: "claude-sonnet-4-5"
+    timeout: 30
+    max_tokens: 4096
+
+  llama:
+    enabled: true
+    provider: "bedrock"
+    region: "us-east-1"
+    default_model: "us.meta.llama3-3-70b-instruct-v1:0"
+    timeout: 30
+    max_tokens: 4096
+
+api_config:
+  timeout_seconds: 30
+  base_url: "https://api.anthropic.com/v1"
+
+logging:
+  format: "json"
+  level: "INFO"
+  
+  outputs:
+    - name: "api_requests"
+      type: "file"
+      path: "logs/api_requests.json"
+      level: "INFO"
+    
+    - name: "agent_decisions"
+      type: "file"
+      path: "logs/agent_decisions.json"
+      level: "INFO"
+    
+    - name: "errors"
+      type: "file"
+      path: "logs/errors.json"
+      level: "WARNING"
+    
+    - name: "console"
+      type: "console"
+      level: "INFO"
+  
+  retention_days: 30
+  max_file_size_mb: 100
+
+retry:
+  max_retries: 3
+  base_wait_seconds: 1
+  backoff_multiplier: 2
+  max_wait_seconds: 60
+  
+  retryable_status_codes:
+    - 429
+    - 500
+    - 502
+    - 503
+    - 504
+
+agents:
+  base_config:
+    log_level: "INFO"
+    enable_tracing: true
+    timeout_seconds: 30
+
+features:
+  enable_key_rotation: true
+  enable_request_queuing: true
+  enable_trace_logging: true
+  enable_cost_tracking: true
+
+pricing:
+  claude_3_5_sonnet:
+    input_cost_per_1m_tokens: 3.00
+    output_cost_per_1m_tokens: 15.00
+  
+  claude_opus_4:
+    input_cost_per_1m_tokens: 15.00
+    output_cost_per_1m_tokens: 75.00
+  
+  claude_haiku:
+    input_cost_per_1m_tokens: 0.80
+    output_cost_per_1m_tokens: 4.00
+
+monitoring:
+  alert_on_all_keys_rate_limited: true
+  workflow_token_threshold: 1000000
+  latency_alert_threshold_seconds: 30
