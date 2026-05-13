@@ -1,6 +1,4 @@
-
-## base_agent.py
-
+# agent_config/src/agents/base_agent.py
 """
 base_agent.py - Base class for all agents with automatic logging and tracing
 """

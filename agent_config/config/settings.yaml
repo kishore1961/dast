@@ -1,6 +1,4 @@
-### config folder
-
-## settings folder
+## config/settings.yaml
 
 # settings.yaml - Production Configuration
 # Claude API with key rotation support

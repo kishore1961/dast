@@ -1,4 +1,3 @@
-
 ## api_client.py
 
 """
@@ -254,4 +253,3 @@ class APIClient:
 def get_api_client(config_loader: ConfigLoader) -> APIClient:
     """Get API client instance"""
     return APIClient(config_loader)
-

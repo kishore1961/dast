@@ -1,9 +1,4 @@
-
-### src folder
-
-## src/agents folder
-
-## __init__.py
+## src/agents/__init__.py
 
 # src.agents package
 
@@ -38,4 +33,3 @@ __all__ = [
     "ReActReconAgent",
     "ReconAnalyzer"
 ]
-

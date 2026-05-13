@@ -1,3 +1,3 @@
-# __init__.py
+## core folder
 
 # src.core package

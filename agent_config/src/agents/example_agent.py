@@ -1,6 +1,4 @@
-
-## example_Agent.py
-
+# agent_config/src/agents/example_agent.py
 """
 example_agent.py - Example agent showing how to use the framework
 """

@@ -1,4 +1,3 @@
-
 ## config.py
 
 import os
@@ -35,4 +34,3 @@ def tools_data():
             print(f"Warning: {file_path} not found")
     
     return data
-
