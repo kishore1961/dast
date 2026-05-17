@@ -1,0 +1,11 @@
+## config.yaml
+
+zap:
+  url: http://localhost:8080
+  api_key: changeme
+
+target:
+  url: http://192.168.0.97:9090/login.php
+  credentials:
+    username: admin
+    password: password

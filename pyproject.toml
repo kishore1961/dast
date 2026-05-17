@@ -1,0 +1,14 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dast"
+version = "0.1.0"
+
+[tool.setuptools]
+package-dir = {"" = "."}
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["zap*", "llm*", "llms*", "core*", "agent*", "state*", "config*", "memory*", "qdrant*", "server*", "bedrock*", "streamlit*", "agent_config*", "observability*", "attack_surface*", "pentesting_tools*"]
