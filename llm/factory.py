@@ -9,8 +9,10 @@ from typing import Any, Dict, Optional
 import yaml
 
 from llm.interface import LLMClient
-from llm.anthropic import AnthropicClient
-from llm.openai_client import OpenAIClient
+
+# NOTE: provider clients are imported lazily inside create_llm_client() so that
+# using one provider does not require the others' SDKs (openai/anthropic/boto3)
+# to be installed.
 
 
 logger = logging.getLogger(__name__)
@@ -63,6 +65,7 @@ def create_llm_client(
     model = config.get("model", "")
     api_key_env = config.get("api_key_env", "")
     base_url = config.get("base_url")
+    region = config.get("region")
     max_tokens = config.get("max_tokens", 2048)
     temperature = config.get("temperature", 0.0)
 
@@ -70,7 +73,8 @@ def create_llm_client(
     api_key = os.environ.get(api_key_env, "") if api_key_env else ""
 
     if provider == "anthropic":
-        
+        from llm.anthropic import AnthropicClient
+
         return AnthropicClient(
             model=model or "claude-3-5-haiku-20241022",
             api_key=api_key or None,
@@ -81,7 +85,8 @@ def create_llm_client(
         )
 
     elif provider == "openai":
-        
+        from llm.openai_client import OpenAIClient
+
         return OpenAIClient(
             model=model or "gpt-4o",
             api_key=api_key or None,
@@ -91,9 +96,19 @@ def create_llm_client(
             temperature=temperature,
         )
 
+    elif provider == "bedrock":
+        from llm.bedrock import BedrockClient
+
+        return BedrockClient(
+            model=model or "us.meta.llama3-3-70b-instruct-v1:0",
+            region=region,
+            max_tokens=max_tokens,
+            temperature=temperature,
+        )
+
     else:
         raise ValueError(
             f"Unknown LLM provider: '{provider}'. "
-            f"Supported: anthropic, openai. "
+            f"Supported: anthropic, openai, bedrock. "
             f"For vLLM/Ollama, use provider='openai' with base_url."
         )

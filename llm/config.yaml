@@ -29,11 +29,19 @@
 # temperature: 0.0
 # base_url: http://localhost:8000/v1
 
+# ── AWS Bedrock (Llama) ──────────────────────────────────────
+# provider: bedrock
+# model: us.meta.llama3-3-70b-instruct-v1:0   # or alias: llama3-3-70b / llama3-1-70b
+# region: us-east-1
+# max_tokens: 2048
+# temperature: 0.0
+# Auth: AWS_BEARER_TOKEN_BEDROCK (or AWS_SESSION_TOKEN=ABSK...) in .env
+
 # ── Active Configuration ─────────────────────────────────────
 
-provider: anthropic
-model: claude-3-5-haiku-20241022
-api_key_env: ANTHROPIC_API_KEY
+provider: bedrock
+model: us.meta.llama3-3-70b-instruct-v1:0
+region: us-east-1
 max_tokens: 2048
 temperature: 0.0
 base_url: null

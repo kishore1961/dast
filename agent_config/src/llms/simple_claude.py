@@ -26,6 +26,18 @@ from agent_config.src.utils.trace_context import create_trace, get_context
 
 
 # ============================================================
+# BEDROCK AUTH
+# ============================================================
+# The credential in .env is an Amazon Bedrock API key (bearer token, "ABSK..."),
+# which boto3 reads from AWS_BEARER_TOKEN_BEDROCK. Promote it from AWS_SESSION_TOKEN
+# (where this project stores it) so we don't fall back to an unauthorized IAM user.
+_bedrock_token = os.getenv("AWS_BEARER_TOKEN_BEDROCK") or os.getenv("AWS_SESSION_TOKEN", "")
+if _bedrock_token and _bedrock_token.startswith("ABSK"):
+    os.environ["AWS_BEARER_TOKEN_BEDROCK"] = _bedrock_token
+    os.environ.pop("AWS_SESSION_TOKEN", None)
+
+
+# ============================================================
 # BEDROCK CONFIG
 # ============================================================
 REGION = "us-east-1"
