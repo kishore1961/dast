@@ -132,11 +132,22 @@ class AgentLoop:
                 )
 
                 # Call LLM (provider-agnostic)
+                #
+                # Bug found in testing: once every tool has been used, `available`
+                # becomes empty and this used to pass tools=None. AWS Bedrock's
+                # Converse API rejects that ("toolConfig field must be defined when
+                # using toolUse and toolResult content blocks") as soon as the
+                # conversation history contains any prior tool call — which it always
+                # does after iteration 1. Fall back to the full registered tool list
+                # (not just "available"/unused ones) so toolConfig is always present
+                # once any tools exist; re-selecting an already-used tool is still
+                # rejected downstream by session.is_tool_used() in the tool-call
+                # handling below, so this doesn't risk duplicate tool execution.
                 self.metrics.increment("llm.calls")
                 response = self.llm.chat(
                     messages=self.messages,
                     system=self.prompts.get_system_prompt(),
-                    tools=available if available else None,
+                    tools=available or self.registry.get_claude_tools() or None,
                     max_tokens=self.config.max_tokens,
                 )
 

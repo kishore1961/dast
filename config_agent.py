@@ -5,43 +5,43 @@ import sys
 SERVERS = {
     "sqli_error": {
         "command": sys.executable,
-        "args": ["servers/forms/sqli_error_server.py"],
+        "args": ["server/forms/sqli_error_server.py"],
     },
     "sqli_union": {
         "command": sys.executable,
-        "args": ["servers/forms/sqli_union_server.py"],
+        "args": ["server/forms/sqli_union_server.py"],
     },
     "sqli_boolean": {
         "command": sys.executable,
-        "args": ["servers/forms/sqli_boolean_server.py"],
+        "args": ["server/forms/sqli_boolean_server.py"],
     },
     "sqli_time": {
         "command": sys.executable,
-        "args": ["servers/forms/sqli_time_server.py"],
+        "args": ["server/forms/sqli_time_server.py"],
     },
     "xss_reflected": {
         "command": sys.executable,
-        "args": ["servers/params/xss_reflected_server.py"],
+        "args": ["server/params/xss_reflected_server.py"],
     },
     "csrf_form_scanner": {
         "command": sys.executable,
-        "args": ["servers/forms/csrf_form_server.py"],
+        "args": ["server/forms/csrf_form_server.py"],
     },
     "csrf_params_scanner": {
         "command": sys.executable,
-        "args": ["servers/csrf_params_server.py"],
+        "args": ["server/params/csrf_get_param_server.py"],
     },
     "csrf_endpoint_scanner": {
         "command": sys.executable,
-        "args": ["servers/csrf_endpoint_server.py"],
+        "args": ["server/endpoint/csrf_endpoint_server.py"],
     },
     "ssrf_params_scanner": {
         "command": sys.executable,
-        "args": ["servers/ssrf_params_scanner.py"],
+        "args": ["server/params/ssrf_server.py"],
     },
     "cookie_security": {
         "command": sys.executable,
-        "args": ["servers/cookie_security_server.py"],
+        "args": ["server/cookies/cookie_Security_server.py"],
     },
 
 }

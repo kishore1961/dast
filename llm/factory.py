@@ -45,6 +45,7 @@ def load_llm_config(config_path: Path | None = None) -> Dict[str, Any]:
 def create_llm_client(
     config: Dict[str, Any] | None = None,
     config_path: Path | None = None,
+    observe: bool = True,
 ) -> LLMClient:
     """Create LLM client from config.
 
@@ -57,6 +58,11 @@ def create_llm_client(
 
         # From defaults
         client = create_llm_client()
+
+    If `observe` is True (default) and LANGFUSE_PUBLIC_KEY/LANGFUSE_SECRET_KEY
+    are set in the environment, the returned client is wrapped so every
+    chat() call is traced to Langfuse — see llm/observability.py. No-op
+    (returns the plain client) if those env vars aren't set.
     """
     if config is None:
         config = load_llm_config(config_path)
@@ -75,7 +81,7 @@ def create_llm_client(
     if provider == "anthropic":
         from llm.anthropic import AnthropicClient
 
-        return AnthropicClient(
+        client: LLMClient = AnthropicClient(
             model=model or "claude-3-5-haiku-20241022",
             api_key=api_key or None,
             api_key_env=api_key_env or "ANTHROPIC_API_KEY",
@@ -87,7 +93,7 @@ def create_llm_client(
     elif provider == "openai":
         from llm.openai_client import OpenAIClient
 
-        return OpenAIClient(
+        client = OpenAIClient(
             model=model or "gpt-4o",
             api_key=api_key or None,
             api_key_env=api_key_env or "OPENAI_API_KEY",
@@ -99,7 +105,7 @@ def create_llm_client(
     elif provider == "bedrock":
         from llm.bedrock import BedrockClient
 
-        return BedrockClient(
+        client = BedrockClient(
             model=model or "us.meta.llama3-3-70b-instruct-v1:0",
             region=region,
             max_tokens=max_tokens,
@@ -112,3 +118,9 @@ def create_llm_client(
             f"Supported: anthropic, openai, bedrock. "
             f"For vLLM/Ollama, use provider='openai' with base_url."
         )
+
+    if observe:
+        from llm.observability import wrap_with_observability
+        client = wrap_with_observability(client)
+
+    return client

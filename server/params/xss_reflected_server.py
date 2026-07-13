@@ -8,7 +8,7 @@ import io
 from datetime import datetime
 from mcp.server.fastmcp import FastMCP
 
-from pentesting_tools.xss.xss_reflected import run_reflected_xss_scan as actual_scan
+from pentesting_tools.xss.xss_reflected import run_xss_scan as actual_scan
 
 mcp = FastMCP("XSS Reflected Server")
 

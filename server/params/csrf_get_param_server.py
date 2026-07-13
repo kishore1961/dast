@@ -10,7 +10,7 @@ import io
 from datetime import datetime
 from mcp.server.fastmcp import FastMCP
 
-from pentesting_tools.csrf.csrf_param_scanner import run as actual_scan
+from pentesting_tools.csrf.csrf_params_scanner import run as actual_scan
 
 mcp = FastMCP("CSRF GET Param Server")
 

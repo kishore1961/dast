@@ -1,1 +1,13 @@
 graphify-out/
+.env
+__pycache__/
+*.pyc
+Output/
+outputs/
+dast.egg-info/
+scanner/cookies.json
+pentesting_tools/sqli/scan_results/
+.venv/
+agent.log
+scan_results/
+.pytest_cache/

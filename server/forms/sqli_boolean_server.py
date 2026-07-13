@@ -8,7 +8,7 @@ import io
 from datetime import datetime
 from mcp.server.fastmcp import FastMCP
 
-from pentesting_tools.sqli.sqli_boolean import run_boolean_scan as actual_scan
+from pentesting_tools.sqli.sqli_boolean import run_blind_scan as actual_scan
 
 mcp = FastMCP("SQLi Boolean Server")
 

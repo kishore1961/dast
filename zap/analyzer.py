@@ -5,7 +5,7 @@
 import json
 import copy
 from pathlib import Path
-from agent_config.src.llms.simple_claude import ask
+from llm.simple import ask
 
 
 SECTIONS = [ 'forms']

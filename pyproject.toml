@@ -5,6 +5,36 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dast"
 version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic",
+    "boto3",
+    "beautifulsoup4",
+    "colorama",
+    "python-dotenv",
+    "markdown",
+    "matplotlib",
+    "mcp",
+    "openai",
+    "pandas",
+    "patchright",
+    "pdfkit",
+    "Pillow",
+    "playwright",
+    "pydantic",
+    "qdrant-client",
+    "reportlab",
+    "requests",
+    "sentence-transformers",
+    "streamlit",
+    "urllib3",
+    "weasyprint",
+    "PyYAML",
+    "langfuse",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio"]
 
 [tool.setuptools]
 package-dir = {"" = "."}

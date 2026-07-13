@@ -1,3 +1,4 @@
+README.md
 pyproject.toml
 ./agent/loop.py
 ./agent/prompts.py
@@ -31,6 +32,8 @@ pyproject.toml
 ./attack_surface/extractors_owasp.py
 ./attack_surface/orchestration.py
 ./bedrock/basic.py
+./bedrock/check_client.py
+./bedrock/check_llama.py
 ./bedrock/cyber_models.py
 ./bedrock/disc.py
 ./bedrock/test_models.py
@@ -41,7 +44,9 @@ pyproject.toml
 ./core/exceptions.py
 ./llm/__init__.py
 ./llm/anthropic.py
+./llm/bedrock.py
 ./llm/factory.py
+./llm/interface.py
 ./llm/openai_client.py
 ./llms/__init__.py
 ./llms/claude.py
@@ -146,6 +151,7 @@ core/exceptions.py
 dast.egg-info/PKG-INFO
 dast.egg-info/SOURCES.txt
 dast.egg-info/dependency_links.txt
+dast.egg-info/requires.txt
 dast.egg-info/top_level.txt
 llm/__init__.py
 llm/anthropic.py

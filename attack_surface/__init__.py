@@ -34,13 +34,6 @@ from .extractors_owasp import (
     extract_auth_endpoints, extract_error_responses,
     extract_mass_assignment, extract_endpoint_methods,
 )
-from .extractors_gap import (
-    extract_xml_xxe_candidates, extract_graphql_schema,
-    extract_sensitive_files, extract_field_classifications,
-    extract_prototype_pollution_candidates, extract_rate_limit_info,
-    extract_robots_sitemap, extract_openapi_schema,
-    extract_race_condition_candidates, extract_clickjacking_candidates,
-)
 from .extractors_derived import (
     extract_file_uploads, extract_hidden_fields,
     extract_js_secrets, extract_js_dom_xss_sinks, extract_js_dom_xss_sources,

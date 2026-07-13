@@ -1,11 +1,15 @@
 ## main_Attack.py
 
 from __future__ import annotations
+import argparse
 import os
 import asyncio
 import logging
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
+from urllib.parse import urlparse
+
+from dotenv import load_dotenv
 
 from config.loader import load_config, load_skills
 from config.schema import AppConfig, MemoryConfig
@@ -18,10 +22,17 @@ from memory.manager import MemoryManager
 from state.session import Session
 from tools.registry import ToolRegistry
 from tools.executor import ToolExecutor
-from servers.manager import MCPServerManager
+from server.manager import MCPServerManager
 from agent.loop import AgentLoop
 from agent.prompts import PromptBuilder
 from scan.layout import build_run_id, slugify, update_latest_pointer, utc_now_iso, write_json_atomic
+from scan.surfaces import load_real_surfaces
+
+# Surface types real extraction + testing currently cover. Matches
+# attack_surface/orchestration.py's CORE_CATEGORIES and config_agent.py's
+# SURFACE_TYPE_TOOLS keys — expand alongside those as more categories are added.
+CORE_SURFACE_TYPES = ["cookies", "endpoint", "forms", "params"]
+DEFAULT_AUTOMATED_PROMPT = "Perform a security scan of this attack surface and report any findings."
 
 
 logger = logging.getLogger("tool_pick")
@@ -103,6 +114,8 @@ async def run_single_scan(
     tool_skills: Dict,
     llm_client: LLMClient,
     scan_label: str = "",
+    automated: bool = False,
+    automated_prompt: str = DEFAULT_AUTOMATED_PROMPT,
 ) -> None:
     """Execute a single security scan against a target."""
     url_from_env = os.environ.get("TARGET_URL", "default")
@@ -230,7 +243,10 @@ async def run_single_scan(
     )
 
     try:
-        await agent.run_interactive()
+        if automated:
+            await agent.run_automated(automated_prompt)
+        else:
+            await agent.run_interactive()
     except Exception as e:
         logger.exception("Agent failed: %s", e)
         await session.fail(str(e))
@@ -251,8 +267,91 @@ async def run_single_scan(
     print(f"\n  📁 Scan output: {scan_dir}")
 
 
+async def run_from_extraction(
+    config: AppConfig,
+    system_prompt: str,
+    tool_skills: Dict,
+    llm_client: LLMClient,
+    surface_types: List[str] = None,
+    limit_per_type: int = 2,
+    automated_prompt: str = DEFAULT_AUTOMATED_PROMPT,
+) -> None:
+    """Non-interactive mode: test real extracted attack surfaces (from
+    attack_surface/orchestration.py's output, via main.py) instead of
+    config_agent.py's hardcoded DEFAULT_SURFACES fixture.
+
+    For each surface_type, loads Output/<hostname>/attack_surface/<file>.json
+    (scan/surfaces.py) and runs an automated AgentLoop scan (no interactive
+    input()) against up to `limit_per_type` real surfaces of that type. Falls
+    back to config.default_surfaces for a type if no extraction file exists
+    for it yet.
+    """
+    surface_types = surface_types or CORE_SURFACE_TYPES
+
+    load_dotenv(override=True)
+    target_url = os.environ.get("TARGET_URL", "")
+    hostname = urlparse(target_url).netloc if target_url else ""
+    output_dir = Path(__file__).parent / "Output" / hostname if hostname else None
+
+    print(f"  Target     : {target_url or '(TARGET_URL not set)'}")
+    print(f"  Extraction : {output_dir if output_dir and output_dir.exists() else '(none found — using DEFAULT_SURFACES fallback)'}")
+
+    for surface_type in surface_types:
+        if surface_type not in config.surface_type_tools:
+            print(f"\n  ⚠ Skipping unknown surface type '{surface_type}' (not in surface_type_tools)")
+            continue
+
+        real_surfaces = (
+            load_real_surfaces(output_dir, surface_type, target_url)
+            if output_dir else []
+        )
+
+        if real_surfaces:
+            surfaces = real_surfaces[:limit_per_type]
+            source = "extracted"
+        else:
+            default = config.default_surfaces.get(surface_type)
+            surfaces = [default] if default else []
+            source = "DEFAULT_SURFACES fallback"
+
+        if not surfaces:
+            print(f"\n  ⚠ No surfaces available for '{surface_type}' — skipping")
+            continue
+
+        print(f"\n{'='*60}\n  Surface type: {surface_type} ({source}, {len(surfaces)} surface(s))\n{'='*60}")
+
+        for i, surface in enumerate(surfaces):
+            await run_single_scan(
+                config,
+                surface,
+                surface_type,
+                system_prompt,
+                tool_skills,
+                llm_client,
+                scan_label=f"{surface_type}_{i}",
+                automated=True,
+                automated_prompt=automated_prompt,
+            )
+
+
 async def main() -> None:
-    """Main entry point for interactive mode."""
+    """Entry point. `--auto` runs non-interactively against real extracted
+    surfaces (cookies/endpoint/forms/params); default is the interactive REPL
+    against config_agent.py's hardcoded DEFAULT_SURFACES."""
+    parser = argparse.ArgumentParser(description="DAST agentic tool-picking scanner")
+    parser.add_argument("--auto", action="store_true",
+                         help="Non-interactive: test real extracted surfaces instead of hardcoded defaults")
+    parser.add_argument("--limit-per-type", type=int, default=2,
+                         help="Max surfaces to test per type in --auto mode (default: 2)")
+    parser.add_argument("--types", type=str, default=None,
+                         help="Comma-separated surface types for --auto mode (default: cookies,endpoint,forms,params)")
+    args = parser.parse_args()
+
+    # Bug found in this session's first live run: .env was never loaded before
+    # create_llm_client(), so AWS_SESSION_TOKEN/API keys were never in os.environ
+    # and BedrockClient() raised "Bedrock API key not found" even with a valid .env.
+    load_dotenv(override=True)
+
     config_path = Path("config.yaml") if Path("config.yaml").exists() else None
     config = load_config(config_path)
 
@@ -263,11 +362,16 @@ async def main() -> None:
     llm_client = create_llm_client(config_path=config.llm_config_path)
 
     print("\n" + "=" * 60)
-    print("  DAST Agent — Interactive Security Testing")
+    print("  DAST Agent — " + ("Automated Security Testing" if args.auto else "Interactive Security Testing"))
     print("=" * 60)
     print(f"  LLM: {llm_client.provider_name}/{llm_client.model_name}")
 
-    await run_interactive(config, system_prompt, tool_skills, llm_client)
+    if args.auto:
+        types = args.types.split(",") if args.types else None
+        await run_from_extraction(config, system_prompt, tool_skills, llm_client,
+                                   surface_types=types, limit_per_type=args.limit_per_type)
+    else:
+        await run_interactive(config, system_prompt, tool_skills, llm_client)
 
     print("\nBye!")
 

@@ -1,3 +1,30 @@
 Metadata-Version: 2.4
 Name: dast
 Version: 0.1.0
+Requires-Python: >=3.10
+Requires-Dist: anthropic
+Requires-Dist: boto3
+Requires-Dist: beautifulsoup4
+Requires-Dist: colorama
+Requires-Dist: python-dotenv
+Requires-Dist: markdown
+Requires-Dist: matplotlib
+Requires-Dist: mcp
+Requires-Dist: openai
+Requires-Dist: pandas
+Requires-Dist: patchright
+Requires-Dist: pdfkit
+Requires-Dist: Pillow
+Requires-Dist: playwright
+Requires-Dist: pydantic
+Requires-Dist: qdrant-client
+Requires-Dist: reportlab
+Requires-Dist: requests
+Requires-Dist: sentence-transformers
+Requires-Dist: streamlit
+Requires-Dist: urllib3
+Requires-Dist: weasyprint
+Requires-Dist: PyYAML
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: pytest-asyncio; extra == "dev"
