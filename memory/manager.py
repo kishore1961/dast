@@ -278,6 +278,29 @@ class MemoryManager:
             or self._contains_keyword(url, state_keywords)
         )
 
+        # ZAP alerts tagged onto this surface by zap/tagger.py (present when the
+        # scan ran through run_e2e.py). Distilled into first-class semantic facts
+        # so refresh_working_memory ranks them into the LLM planner's prompt and
+        # the agent prioritizes confirming ZAP-flagged issues.
+        zap_alerts = attack_surface.get("alerts", []) or []
+        zap_alert_names = sorted({
+            str(a.get("alert") or a.get("name") or "").strip()
+            for a in zap_alerts if isinstance(a, dict)
+        } - {""})
+        zap_alert_cweids = sorted({
+            str(a.get("cweid")).strip()
+            for a in zap_alerts
+            if isinstance(a, dict) and str(a.get("cweid", "")).strip() not in ("", "-1")
+        })
+        _risk_order = {"informational": 0, "low": 1, "medium": 2, "high": 3}
+        zap_alert_risk_max = ""
+        if zap_alerts:
+            zap_alert_risk_max = max(
+                (str(a.get("risk", "")).strip() for a in zap_alerts if isinstance(a, dict)),
+                key=lambda r: _risk_order.get(r.lower(), -1),
+                default="",
+            )
+
         facts_to_upsert = {
             "surface_type": surface_type or "",
             "http_method": method,
@@ -300,6 +323,11 @@ class MemoryManager:
             "has_cookie_data": bool(cookie_names),
             "sensitive_cookie_names": sensitive_cookie_names,
             "has_sensitive_cookie": bool(sensitive_cookie_names),
+            "zap_alert_count": len(zap_alerts),
+            "has_zap_alerts": bool(zap_alerts),
+            "zap_alert_names": zap_alert_names,
+            "zap_alert_cweids": zap_alert_cweids,
+            "zap_alert_risk_max": zap_alert_risk_max or "none",
         }
 
         for key, value in facts_to_upsert.items():
@@ -703,23 +731,23 @@ class MemoryManager:
                     "owner_session_id": epi_owner,
                     "scan_label": epi_label,
                     "count": await self.episodic.count(),
-                    "path": str(self.episodic._path()),
-                    "file_exists": self.episodic._path().exists(),
+                    "path": str(self.episodic.storage_path),
+                    "file_exists": self.episodic.storage_path.exists(),
                     "sequence_monotonic": sequence_monotonic,
                 },
                 "semantic": {
                     "owner_session_id": sem_owner,
                     "scan_label": sem_label,
                     "count": await self.semantic.count(),
-                    "path": str(self.semantic._dir / "semantic.json"),
-                    "file_exists": (self.semantic._dir / "semantic.json").exists(),
+                    "path": str(self.semantic.storage_path),
+                    "file_exists": self.semantic.storage_path.exists(),
                 },
                 "procedural": {
                     "owner_session_id": proc_owner,
                     "scan_label": proc_label,
                     "count": await self.procedural.count(),
-                    "path": str(self.procedural._dir / "procedural_learned.yaml"),
-                    "file_exists": (self.procedural._dir / "procedural_learned.yaml").exists(),
+                    "path": str(self.procedural.storage_path),
+                    "file_exists": self.procedural.storage_path.exists(),
                 },
             },
         }

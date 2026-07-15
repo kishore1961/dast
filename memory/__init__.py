@@ -4,7 +4,7 @@ EpisodicEntry, SemanticEntry, ProceduralEntry,
 Finding, EventCategory, SemanticCategory, SkillType, Severity,
 )
 
-all = [
+__all__ = [
 "MemoryManager",
 "EpisodicEntry", "SemanticEntry", "ProceduralEntry", "Finding",
 "EventCategory", "SemanticCategory", "SkillType", "Severity",

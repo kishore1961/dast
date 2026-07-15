@@ -1,0 +1,14 @@
+{
+  "timestamp": "2026-07-14T16:34:10.123388+00:00",
+  "session_id": "s1",
+  "iteration": 0,
+  "label": "init",
+  "target": "http://t/login",
+  "surface_type": "forms",
+  "counts": {
+    "episodic": 0,
+    "semantic": 26,
+    "procedural": 0,
+    "findings": 0
+  }
+}

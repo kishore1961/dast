@@ -1,10 +1,23 @@
 # bedrock/test_models.py
+import os
 import requests
 import json
 import time
 
-API_KEY = "AWS_BEDROCK_BEARER_TOKEN_REDACTED_2"
-REGION = "us-east-1"
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# Was previously a hardcoded live key committed to git — read from env instead,
+# matching bedrock/check_llama.py's existing pattern.
+API_KEY = os.getenv("AWS_BEARER_TOKEN_BEDROCK") or os.getenv("AWS_SESSION_TOKEN", "")
+REGION = os.getenv("BEDROCK_REGION", "us-east-1")
+
+if not API_KEY:
+    raise ValueError(
+        "Bedrock API key not found. Set AWS_BEARER_TOKEN_BEDROCK (or "
+        "AWS_SESSION_TOKEN with an ABSK... key) in the environment/.env."
+    )
 
 headers = {
     "Content-Type": "application/json",

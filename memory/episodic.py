@@ -99,6 +99,11 @@ class EpisodicMemoryStore(MemoryStore[EpisodicEntry]):
         """Always use simple 'episodic.jsonl' filename."""
         return self._dir / "episodic.jsonl"
 
+    @property
+    def storage_path(self) -> Path:
+        """Public accessor for the store's persistence file (see _path())."""
+        return self._path()
+
     async def persist(self) -> None:
         if not self._entries:
             logger.info("Episodic: No entries to persist")
@@ -110,14 +115,18 @@ class EpisodicMemoryStore(MemoryStore[EpisodicEntry]):
         all_entries = sorted(self._entries.values(), key=lambda x: x.sequence)
         path = self._path()
         lines = [e.model_dump_json() for e in all_entries]
-        await asyncio.to_thread(self._write_lines_atomic, path, lines)
+        try:
+            await asyncio.to_thread(self._write_lines_atomic, path, lines)
+        except OSError as e:
+            logger.warning("Episodic: Failed to persist %d entries to %s: %s", len(all_entries), path, e)
+            return
         logger.info("Episodic: Persisted %d entries to %s", len(all_entries), path)
 
     @staticmethod
     def _write_lines_atomic(path: Path, lines: List[str]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = path.with_suffix(path.suffix + ".tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:  # ← ADD encoding="utf-8"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             for line in lines:
                 f.write(line + "\n")
             f.flush()
@@ -131,7 +140,7 @@ class EpisodicMemoryStore(MemoryStore[EpisodicEntry]):
 
     async def _load_file(self, path: Path) -> None:
         try:
-            text = await asyncio.to_thread(path.read_text, encoding="utf-8")  # ← ADD encoding="utf-8"
+            text = await asyncio.to_thread(path.read_text, encoding="utf-8")
             count = 0
             for line in text.strip().split("\n"):
                 if line:

@@ -1,0 +1,9 @@
+{
+  "timestamp": "2026-07-14T16:34:10.123223+00:00",
+  "label": "init",
+  "prompt_text": "=== KNOWN FACTS ===\n  [http://t/login] surface_type = forms (confidence=95.0%)\n  [http://t/login] http_method = POST (confidence=95.0%)\n  [http://t/login] param_names = [\"uid\"] (confidence=95.0%)\n  [http://t/login] param_count = 1 (confidence=95.0%)\n  [http://t/login] has_params = True (confidence=95.0%)\n  [http://t/login] state_changing_method = True (confidence=95.0%)",
+  "findings_count": 0,
+  "episodes_count": 0,
+  "facts_count": 26,
+  "skills_count": 0
+}

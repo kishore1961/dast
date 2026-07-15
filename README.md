@@ -5,6 +5,44 @@ application's attack surface, runs an OWASP ZAP scan plus custom vulnerability s
 (SQLi, XSS, CSRF, SSRF), triages findings with an LLM into an OWASP Top-10 risk report,
 and enriches results via a Qdrant vector-search (RAG) lookup of known tools/payloads.
 
+## The problem this is solving
+
+Off-the-shelf scanners like ZAP are good at **breadth** — they crawl a site and flag
+hundreds of alerts (missing headers, weak CSRF protection, possible injection points) —
+but every alert is a *pattern match*, not proof. A human still has to open each one,
+decide whether it's actually exploitable on this specific form/param/endpoint, and figure
+out what to do about it. On a real site that's hundreds of alerts, most of them noise,
+and the signal (the handful that are genuinely exploitable) is buried in them. That
+triage step doesn't scale, and it's the actual bottleneck in most DAST workflows — not
+the scanning.
+
+This system tries to close that gap by turning "ZAP thinks this endpoint might be
+vulnerable" into "here is a specific tool that ran against this specific endpoint and
+either confirmed or ruled out the vulnerability, with evidence." Concretely, it:
+
+1. **Scans breadth-first with ZAP** (active scan + spider) to get every candidate alert
+   across the whole site, cheaply.
+2. **Matches each alert to the exact attack surface it applies to** (a specific form,
+   query param, cookie, or POST endpoint) — instead of a flat alert list, every surface
+   knows what ZAP suspects about *it specifically*.
+3. **Sends an LLM agent after each flagged surface** with a toolbox of real exploit
+   scanners (SQLi boolean/union/error/time-based, reflected XSS, CSRF, SSRF) via MCP, so
+   the agent picks the right tool for the surface and actually attempts the attack rather
+   than just re-reading ZAP's pattern match.
+4. **Gives that agent memory** (episodic: what it already tried and found this session;
+   semantic: facts about the target and this surface, including the ZAP alerts riding
+   along; procedural: which techniques have worked before) so it reasons with context
+   instead of starting cold on every surface, and doesn't repeat work.
+5. **Reports per attack surface, not per alert** — the output (see `run_e2e.py` and
+   `report_html.py`) shows, for each form/param/endpoint: what ZAP suspected, what the
+   agent actually did about it, and what it confirmed — so a reviewer can see
+   confirmed-exploitable findings (e.g. "CSRF token not enforced on `/sendFeedback`, HTTP
+   200, method-override bypasses also work") instead of a wall of unconfirmed alerts.
+
+In short: ZAP tells you *where to look*; the agentic half with memory tells you
+*whether it's actually a problem there*, so triage time goes into confirmed findings
+instead of every raw alert.
+
 ## The working pipeline
 
 There are several scripts in this repo that look like entry points. **Only `main.py`
@@ -62,6 +100,47 @@ against each one, non-interactively. Falls back to `config_agent.py`'s hardcoded
 `DEFAULT_SURFACES` for any type with no extraction file yet. See `agent/README.md` for
 what actually happened in a real run against testfire.net (some tools work, several have
 tool-internal bugs that were found but left unfixed — see "Status" below).
+
+## The unified pipeline: `run_e2e.py` + `report_html.py`
+
+`main.py` and `main_attack.py` above are two separate halves (ZAP scan-and-analyze vs.
+agentic tool testing) with no data flowing between them. `run_e2e.py` is the single
+entrypoint that chains them so the agentic half is informed by ZAP's alerts:
+
+```
+python run_e2e.py                                   # forms, params, endpoint (cookies' MCP server is broken — see Known Issues)
+python run_e2e.py --types forms,params --limit-per-type 4
+python run_e2e.py --skip-zap                         # reuse existing Output/ extraction+alerts, just run the agent
+python run_e2e.py --force-rescan                     # ignore the ZAP cache below and scan again
+```
+
+Steps: (0a) extract the attack surface, (0b) ZAP active scan for alerts, (1)
+`zap/tagger.py` attaches each alert to the exact surface it matches, (2) for each surface,
+run the agentic MCP attack (`main_attack.run_from_extraction`) — with the matched alerts
+seeded into that scan's semantic memory (`zap_alert_count`, `zap_alert_names`,
+`zap_alert_cweids`, `zap_alert_risk_max` — see `memory/manager.py`) so the agent's prompt
+carries "ZAP already flagged X here" context, not just the bare surface.
+
+**ZAP result cache (`zap/cache.py`)** — an active scan is slow (minutes to hours for a
+real site), so scanning the same host repeatedly is wasteful. Step 0b keeps a flat-file
+cache under `.zap_cache/<hostname>.json` (no database): the first scan of a host writes
+its alerts there; every later run for that same host reuses the cached alerts and **skips
+the active scan** instead of rescanning. `--force-rescan` bypasses the cache for one run
+(and refreshes it); `--cache-max-age-hours` treats old entries as stale.
+
+**HTML report (`report_html.py`)** — turns the run's output into one page, grouped **per
+attack surface** rather than per tool or per alert:
+
+```
+python report_html.py --target http://testfire.net/ --open
+```
+
+For every surface it shows the matched ZAP alerts, which MCP tool(s) the agent ran, and
+what those tools actually found (severity, evidence, remediation) — pulled from each
+scan's episodic memory rather than `report.json`'s `findings` field, because a known
+Llama quirk (emitting tool calls as raw text instead of a native tool-use block) means
+that field is currently often empty even when the tool genuinely found something; see
+`memory/episodic.py`'s `tool_execution` entries for the ground truth.
 
 ### Observability (Langfuse)
 

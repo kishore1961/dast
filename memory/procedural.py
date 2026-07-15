@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 class ProceduralMemoryStore(MemoryStore[ProceduralEntry]):
     """Skill/pattern store backed by YAML."""
 
+    @property
+    def storage_path(self) -> Path:
+        """Public accessor for the store's persistence file."""
+        return self._dir / "procedural_learned.yaml"
+
     def __init__(self, storage_dir: Path):
         self._dir = storage_dir
         self._dir.mkdir(parents=True, exist_ok=True)
@@ -190,7 +195,11 @@ class ProceduralMemoryStore(MemoryStore[ProceduralEntry]):
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._dir / "procedural_learned.yaml"
         data = {"skills": [e.model_dump(mode="json") for e in self._entries.values()]}
-        await asyncio.to_thread(self._write_yaml_atomic, path, data)
+        try:
+            await asyncio.to_thread(self._write_yaml_atomic, path, data)
+        except OSError as e:
+            logger.warning("Procedural: Failed to persist %d entries to %s: %s", len(self._entries), path, e)
+            return
         logger.info("Procedural: Persisted %d entries to %s", len(self._entries), path)
 
     @staticmethod

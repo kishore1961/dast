@@ -99,8 +99,11 @@ class Session:
         self.decision_log.append(decision)
 
         path = self.debug_dir / f"decision_{self.iteration:03d}_{tool_name}.json"
-        with open(path, "w") as f:
-            json.dump(decision, f, indent=2)
+        try:
+            with open(path, "w") as f:
+                json.dump(decision, f, indent=2)
+        except OSError as e:
+            logger.warning("Failed to write decision debug file %s: %s", path, e)
 
     def get_state_summary(self, total_tools: int) -> str:
         env = self.environment

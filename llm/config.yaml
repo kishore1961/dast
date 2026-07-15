@@ -40,7 +40,8 @@
 # ── Active Configuration ─────────────────────────────────────
 
 provider: bedrock
-model: us.meta.llama3-3-70b-instruct-v1:0
+# llama3-3-70b returned ServiceUnavailable from Bedrock on 2026-07-14; 3.1-70b is up.
+model: us.meta.llama3-1-70b-instruct-v1:0
 region: us-east-1
 max_tokens: 2048
 temperature: 0.0

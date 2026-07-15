@@ -51,7 +51,7 @@ class ScanState:
     agent: ProcessState = field(default_factory=ProcessState)
     bot: ProcessState = field(default_factory=ProcessState)
     final: ProcessState = field(default_factory=ProcessState)
-    application: ProcessState = field(default_factory=ProcessState)  # ← ADD THIS
+    application: ProcessState = field(default_factory=ProcessState)
     overall_status: ScanStatus = ScanStatus.IDLE
 
     def is_running(self) -> bool:
@@ -62,7 +62,7 @@ class ScanState:
             self.agent.status in [ScanStatus.COMPLETED, ScanStatus.FAILED] and
             self.bot.status in [ScanStatus.COMPLETED, ScanStatus.FAILED] and
             self.final.status in [ScanStatus.COMPLETED, ScanStatus.FAILED] and
-            self.application.status in [ScanStatus.COMPLETED, ScanStatus.FAILED]  # ← ADD THIS
+            self.application.status in [ScanStatus.COMPLETED, ScanStatus.FAILED]
         )
 
 # ============================================================
@@ -194,7 +194,7 @@ class DastScanner:
         self._start_agent(target_url)
         self._start_bot(target_url)
         self._start_final(target_url)
-        self._start_application(target_url)  # ← ADD THIS
+        self._start_application(target_url)
 
         return self.scan_state
 
@@ -423,7 +423,7 @@ class DastScanner:
                     self.scan_state.final.status = ScanStatus.FAILED
                     self.scan_state.final.error = f"Exit code: {return_code}"
 
-            # ← ADD THIS BLOCK
+
             elif source == "application":
                 self.scan_state.application.end_time = time.time()
                 if return_code == 0:
@@ -450,7 +450,7 @@ class DastScanner:
             elif source == "final":
                 self.scan_state.final.status = ScanStatus.FAILED
                 self.scan_state.final.error = error
-            # ← ADD THIS
+
             elif source == "application":
                 self.scan_state.application.status = ScanStatus.FAILED
                 self.scan_state.application.error = error

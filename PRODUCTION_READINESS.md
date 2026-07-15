@@ -193,6 +193,102 @@ demo data, add LLM observability, and report what needs improving.
 20. Install `sqlmap` (via its official distribution, not an unverified PyPI package —
     one was rejected during this session as an untrusted install).
 
+## Phase 7 (done): structural/code-quality audit and fixes, no deletions
+
+Follow-up requested: audit whether the file structure is production-grade, whether the
+code (beyond the modules already hardened in Phases 1-6) is in good shape, name what's
+redundant, and add test coverage — explicitly **without deleting any files** this pass
+(items that would normally be deleted are documented via README instead).
+
+Two fresh read-only audits (repo structure/redundancy; code quality in the ~11
+previously-unreviewed modules — `streamlit/`, `qdrant/`, `memory/`, `observability/`,
+`tools/`, `state/`, `core/`, `scanner/`, `agent_config/`, `bedrock/`, `llms/`) found:
+a **second live credential leak** (an AWS Bedrock key hardcoded in `bedrock/disc.py`
+and `bedrock/test_models.py`, independent of the earlier `.env`-in-git finding), a
+broken subpackage (`agent_config/src/agents/__init__.py` had a stray unquoted line
+making it unimportable), a silently-broken `__all__` in `memory/__init__.py`
+(`all = [...]` instead of `__all__ = [...]`), asymmetric error handling in the memory
+stores (reads defensive, writes not), a builtin-shadowing exception class name
+(`MemoryError`), 3 packages missing from `pyproject.toml`'s packaging list (`scan`,
+`scanner`, `tools` — meaning an installed wheel would be broken for 2 of 5 entry
+points), tracked build artifacts (14 `.pyc` files + `dast.egg-info/*`, added before
+`.gitignore` existed), two divergent output-directory conventions (`Output/` vs
+`outputs/`), a duplicated exception-handling block in `tools/executor.py`, and 3
+verbatim-copied helper functions between `streamlit/attacks_view.py` and
+`streamlit/memory_story_view.py`. Full findings in each affected module's README.
+
+**Fixed (all edits, zero deletions):**
+- `bedrock/disc.py` + `bedrock/test_models.py`: hardcoded AWS Bedrock key replaced with
+  `os.getenv(...)` (matching `bedrock/check_llama.py`'s existing correct pattern). The
+  key is still in git history and should be rotated.
+- `agent_config/src/agents/__init__.py`: fixed the stray unquoted line.
+- `memory/__init__.py`: `all` → `__all__`.
+- `qdrant/qdrant_main.py`: fixed to import as a real package member
+  (`from qdrant.qdrant_service import ...` instead of bare `from qdrant_service import
+  ...`) plus a log-message typo.
+- `core/exceptions.py` + `core/__init__.py`: `MemoryError` renamed to
+  `MemoryStoreError` (was shadowing the Python builtin `MemoryError`, raised on real
+  OOM conditions); corrected a stale "NOT USED" comment (`ServerError` is actually used
+  by `server/manager.py`).
+- `memory/{episodic,semantic,procedural}.py`: added `try/except OSError` around each
+  store's `persist()` write path (previously only the read/load paths were defensive —
+  a write failure mid-scan would have propagated uncaught). Added a public
+  `storage_path` property to each store; `memory/manager.py::get_memory_health()` now
+  uses it instead of reaching into each store's private `_path()`/`_dir` attributes.
+- `state/session.py::log_decision()`: wrapped its debug-file write in `try/except`.
+- `pyproject.toml`: added `scan*`, `scanner*`, `tools*` to the packaging include list.
+- Untracked (not deleted — `git rm --cached` only, files remain on disk) 14 `.pyc`
+  files and `dast.egg-info/*` that were committed before `.gitignore` covered them.
+- `main_attack.py`: unified its output directory with `main.py`'s convention —
+  `Output/<hostname>/agentic/single/<run_id>/` instead of a separate
+  `outputs/<slug>/single/<run_id>/` tree with a different slug scheme
+  (`http-testfire.net` vs `testfire.net`). Existing `outputs/` directories from past
+  runs were left in place (not deleted); only where *future* runs write changed.
+- `tools/executor.py::execute()`: factored the two near-identical ~50-line
+  exception-handling branches (`TimeoutError`, generic `Exception`) into one shared
+  `_handle_failure()` helper.
+- `streamlit/attacks_view.py` + `streamlit/memory_story_view.py`: extracted their 3
+  verbatim-duplicated helpers into a new `streamlit/_shared_helpers.py`.
+- Stripped 13 leftover AI-edit scaffolding comments (`# ← ADD THIS`, `# ← CHANGED`)
+  from `streamlit/app.py`, `streamlit/streamlit_main.py`, `memory/episodic.py`.
+- `streamlit/app.py::render_final_report()` (a real ~250-line function) split into
+  `_load_attack_surface_report_data()` (file I/O) and `_build_final_report_html()`
+  (pure templating) — verified low-risk since neither touches `session_state`, and
+  unit-tested. **Correction to a prior audit finding**: `init_session_state()` was
+  flagged as 812 lines, but that was a measurement artifact (line-range to the *next*
+  `def`, sweeping in unrelated module-level script code) — the real function is ~40
+  lines. `render_scanner_page()` (~484 lines) and `convert_recon_report_to_html()`
+  (~344 lines) are genuinely large but were deliberately left untouched — both have
+  deep session-state/parser-state coupling that can't be safely verified without
+  interactive browser testing, unavailable in this environment.
+
+**Documented as redundant via new READMEs, not deleted** (per explicit instruction):
+`llms/`, `scanner/`, `agent_config/`, `bedrock/` — each now has a README stating it's
+confirmed dead/superseded code and safe to remove whenever that's approved. `qdrant/`
+also got a README (it's *not* dead — `zap/searcher.py` uses it — documenting its real
+issues: 3 duplicate `QdrantClient`-constructing entry points, import-time HuggingFace
+network calls, a destructive-by-default collection-delete in `qdrant_main.py`'s
+`__main__` block, left unchanged since it's not on the working pipeline's critical
+path).
+
+**Test coverage added** (43 new tests, 66 total, all passing): memory-store round-trip
++ write-failure-handling tests (`tests/test_memory_stores.py`), `tools/registry.py`
+tests (`tests/test_tools_registry.py`), `state/environment.py` tests
+(`tests/test_environment.py`), `config/loader.py::load_targets()`'s 3 input-shape
+tests (`tests/test_config_loader.py`), an MCP server import smoke test covering all 10
+`server/*/*_server.py` wrappers (`tests/test_mcp_server_imports.py` — would have
+caught the 3 import-name-mismatch bugs from Phase 6 automatically), and the
+`render_final_report()` split's own tests (`tests/test_streamlit_report_helpers.py`).
+
+**Not done, still open** (see each module's README for detail): the 4 redundant-package
+deletions themselves (documented, not executed); `render_scanner_page()`/
+`convert_recon_report_to_html()` decomposition (needs browser verification);
+`qdrant_main.py`'s destructive default delete-all behavior (left unchanged — not on
+the critical path, changing runtime semantics beyond the reported bugs was out of
+scope); the `attack_surface`/`attack_surfaces` (singular/plural) naming clash in
+`Output/<host>/` (documented rather than renamed, since renaming a live output
+directory risks breaking external expectations for marginal clarity benefit).
+
 ## Validating against testfire.net
 
 Before any refactor, and after each phase below, run the working `main.py` pipeline

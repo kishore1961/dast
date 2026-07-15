@@ -14,14 +14,7 @@ from typing import Any
 import streamlit as st
 import streamlit.components.v1 as components
 from memory_story_view import render_memory_story_inline
-
-
-def _base_path() -> Path:
-    return Path(__file__).resolve().parent.parent
-
-
-def _parallel_dir(domain: str) -> Path:
-    return _base_path() / "Output" / domain / "parallel"
+from _shared_helpers import _parallel_dir, _run_sort_key
 
 
 def _extract_surface_type(run_name: str) -> str:
@@ -40,14 +33,6 @@ def _get_latest_run_id(domain: str) -> str:
         return str(latest_data.get("run_id", ""))
     except Exception:
         return ""
-
-
-def _run_sort_key(run_name: str) -> tuple[int, str]:
-    # Run folder names are expected like: 20260327_132245_endpoint
-    prefix = "_".join(run_name.split("_", 2)[:2])
-    if len(prefix) == 15 and prefix[8] == "_":
-        return (0, prefix)
-    return (1, run_name)
 
 
 def get_parallel_runs(domain: str) -> list[dict[str, Any]]:

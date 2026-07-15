@@ -25,7 +25,7 @@ from tools.executor import ToolExecutor
 from server.manager import MCPServerManager
 from agent.loop import AgentLoop
 from agent.prompts import PromptBuilder
-from scan.layout import build_run_id, slugify, update_latest_pointer, utc_now_iso, write_json_atomic
+from scan.layout import build_run_id, target_folder_from_url, update_latest_pointer, utc_now_iso, write_json_atomic
 from scan.surfaces import load_real_surfaces
 
 # Surface types real extraction + testing currently cover. Matches
@@ -120,8 +120,11 @@ async def run_single_scan(
     """Execute a single security scan against a target."""
     url_from_env = os.environ.get("TARGET_URL", "default")
 
-    target_slug = slugify(url_from_env, default="default")
-    mode_root = Path("outputs") / target_slug / "single"
+    # Unified with main.py's Output/<hostname>/ convention (was a separate
+    # outputs/<slug>/single/ tree with a different slug scheme — e.g.
+    # "http-testfire.net" vs main.py's "testfire.net" — before this fix).
+    target_slug = target_folder_from_url(url_from_env, default="default")
+    mode_root = Path(__file__).parent / "Output" / target_slug / "agentic" / "single"
     run_id = build_run_id("single", scan_label or surface_type)
     scan_dir = mode_root / run_id
     scan_dir.mkdir(parents=True, exist_ok=True)

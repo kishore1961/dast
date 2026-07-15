@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 class SemanticMemoryStore(MemoryStore[SemanticEntry]):
     """Fact store with target scoping and confidence tracking."""
 
+    @property
+    def storage_path(self) -> Path:
+        """Public accessor for the store's persistence file."""
+        return self._dir / "semantic.json"
+
     def __init__(self, storage_dir: Path):
         self._dir = storage_dir
         self._dir.mkdir(parents=True, exist_ok=True)
@@ -135,7 +140,11 @@ class SemanticMemoryStore(MemoryStore[SemanticEntry]):
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._dir / "semantic.json"
         data = [e.model_dump(mode="json") for e in self._entries.values()]
-        await asyncio.to_thread(self._write_json_atomic, path, data)
+        try:
+            await asyncio.to_thread(self._write_json_atomic, path, data)
+        except OSError as e:
+            logger.warning("Semantic: Failed to persist %d entries to %s: %s", len(data), path, e)
+            return
         logger.info("Semantic: Persisted %d entries to %s", len(data), path)
 
     @staticmethod

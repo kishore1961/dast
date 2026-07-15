@@ -1660,7 +1660,7 @@ def process_new_logs():
                 st.session_state.bot_logs.append(log_line)
             elif source == "final":
                 st.session_state.final_logs.append(log_line)
-            elif source == "application":  # ← ADD THIS
+            elif source == "application":
                 st.session_state.application_logs.append(log_line)
 
         elif log_entry.get("event") == "finished":
@@ -1672,7 +1672,7 @@ def process_new_logs():
                 st.session_state.bot_logs.append(status_line)
             elif source == "final":
                 st.session_state.final_logs.append(status_line)
-            elif source == "application":  # ← ADD THIS
+            elif source == "application":
                 st.session_state.application_logs.append(status_line)
 
         elif log_entry.get("event") == "error":
@@ -1684,7 +1684,7 @@ def process_new_logs():
                 st.session_state.bot_logs.append(error_line)
             elif source == "final":
                 st.session_state.final_logs.append(error_line)
-            elif source == "application":  # ← ADD THIS
+            elif source == "application":
                 st.session_state.application_logs.append(error_line)
 
 
@@ -2084,7 +2084,7 @@ def render_recon_attacks(domain: str):
             pretty_json = json_module.dumps(output_data, indent=2, ensure_ascii=False)
             
             # ✨ Use the NEW highlighting function for Recon Attacks
-            highlighted_json = highlight_recon_attacks_json(pretty_json)  # ← CHANGED
+            highlighted_json = highlight_recon_attacks_json(pretty_json)
             
             if isinstance(output_data, dict):
                 total_keys = len(output_data)
@@ -2493,7 +2493,7 @@ def check_existing_reports(domain: str) -> dict:
     recon_attacks_exists = get_recon_attacks_exists(domain)
     attacks_exists = get_attacks_exists(domain)
     memory_story_exists = get_memory_story_exists(domain)
-    devtools_exists = get_devtools_exists(domain)  # ← ADD THIS
+    devtools_exists = get_devtools_exists(domain)
 
     return {
         "recon_exists": recon_report["exists"],
@@ -2503,7 +2503,7 @@ def check_existing_reports(domain: str) -> dict:
         "recon_attacks_exists": recon_attacks_exists,
         "attacks_exists": attacks_exists,
         "memory_story_exists": memory_story_exists,
-        "devtools_exists": devtools_exists["any_exists"],  # ← ADD THIS
+        "devtools_exists": devtools_exists["any_exists"],
         "any_exists": (
             recon_report["exists"] or 
             bot_report["exists"] or 
@@ -2512,7 +2512,7 @@ def check_existing_reports(domain: str) -> dict:
             recon_attacks_exists or
             attacks_exists or
             memory_story_exists or
-            devtools_exists["any_exists"]  # ← ADD THIS
+            devtools_exists["any_exists"]
         ),
         "both_exist": recon_report["exists"] and bot_report["exists"],
         "recon_report": recon_report,
@@ -2581,48 +2581,50 @@ def render_bot_report(domain: str):
     st.markdown(f'<div class="report-container">{styled_html}</div>', unsafe_allow_html=True)
 
 
-def render_final_report(domain: str):
-    """Render the ZAP Attack Surface Report with raw JSON display inside container."""
-    
+def _load_attack_surface_report_data(domain: str) -> tuple[str, int, int, bool]:
+    """Load Output/<domain>/attack_surface.json and compute the summary stats
+    render_final_report() displays. Extracted from render_final_report() (was one
+    ~250-line function mixing file I/O and HTML templating) — pure data loading,
+    no Streamlit/session_state access, so it's independently testable."""
     base_path = Path(__file__).parent.parent
     attack_surface_file = base_path / "Output" / domain / "attack_surface.json"
-    
-    # Header
-    st.markdown("**⚡ ZAP Attack Surface Report**")
-    
-    # Default content if file not found
+
     json_display = '<div class="recon-text">⏳ attack_surface.json not found.</div>'
     total_keys = 0
     total_items = 0
     file_found = False
-    
-    # Check if file exists and read it
+
     if attack_surface_file.exists():
         try:
             raw_content = attack_surface_file.read_text(encoding='utf-8')
             attack_data = json_module.loads(raw_content)
             pretty_json = json_module.dumps(attack_data, indent=2, ensure_ascii=False)
-            
-            # Escape HTML characters
+
             escaped_json = html.escape(pretty_json)
-            
-            # Calculate stats
+
             if isinstance(attack_data, dict):
                 total_keys = len(attack_data)
                 total_items = sum(len(v) if isinstance(v, list) else 1 for v in attack_data.values())
             elif isinstance(attack_data, list):
                 total_keys = 1
                 total_items = len(attack_data)
-            
+
             json_display = escaped_json
             file_found = True
-            
+
         except json_module.JSONDecodeError as e:
             json_display = f'<div class="recon-text">⚠️ Invalid JSON: {html.escape(str(e))}</div>'
         except Exception as e:
             json_display = f'<div class="recon-text">⚠️ Error: {html.escape(str(e))}</div>'
-    
-    # Build complete HTML with embedded CSS
+
+    return json_display, total_keys, total_items, file_found
+
+
+def _build_final_report_html(domain: str, json_display: str, total_keys: int,
+                              total_items: int, file_found: bool) -> str:
+    """Build the standalone HTML document render_final_report() embeds via
+    components.html(). Extracted alongside _load_attack_surface_report_data() —
+    pure string templating, no Streamlit/session_state access."""
     if file_found:
         html_code = f'''
         <!DOCTYPE html>
@@ -2824,7 +2826,16 @@ def render_final_report(domain: str):
         </body>
         </html>
         '''
-    
+    return html_code
+
+
+def render_final_report(domain: str):
+    """Render the ZAP Attack Surface Report with raw JSON display inside container."""
+    st.markdown("**⚡ ZAP Attack Surface Report**")
+
+    json_display, total_keys, total_items, file_found = _load_attack_surface_report_data(domain)
+    html_code = _build_final_report_html(domain, json_display, total_keys, total_items, file_found)
+
     # Render using components.html() with increased height
     components.html(html_code, height=750, scrolling=True)
 
@@ -3121,7 +3132,7 @@ def render_scanner_page():
             render_scrollable_logs(st.session_state.bot_logs, "🤖 Bot Detector Logs", bot_status.value)
         elif st.session_state.current_log_view == "final":
             render_scrollable_logs(st.session_state.final_logs, "⚡ ZAP Pipeline Logs", final_status.value)
-        elif st.session_state.current_log_view == "application":  # ← ADD THIS
+        elif st.session_state.current_log_view == "application":
             render_scrollable_logs(st.session_state.application_logs, "🛠️ DevTools Logs", application_status.value)
         
         st.button("💬", disabled=True, key="floating_chat_disabled")

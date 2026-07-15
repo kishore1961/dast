@@ -11,19 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import streamlit as st
+from _shared_helpers import _parallel_dir, _run_sort_key
 
 try:
     import yaml
 except Exception:  # pragma: no cover - optional import safety
     yaml = None
-
-
-def _base_path() -> Path:
-    return Path(__file__).resolve().parent.parent
-
-
-def _parallel_dir(domain: str) -> Path:
-    return _base_path() / "Output" / domain / "parallel"
 
 
 def _safe_load_json(path: Path) -> dict[str, Any]:
@@ -59,13 +52,6 @@ def _safe_load_yaml(path: Path) -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
-
-
-def _run_sort_key(run_name: str) -> tuple[int, str]:
-    prefix = "_".join(run_name.split("_", 2)[:2])
-    if len(prefix) == 15 and prefix[8] == "_":
-        return (0, prefix)
-    return (1, run_name)
 
 
 def _latest_run_id(domain: str) -> str:

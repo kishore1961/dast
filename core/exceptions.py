@@ -29,14 +29,20 @@ class ToolError(DASTAgentError):
                          context={"tool": tool_name, "retryable": retryable, **ctx})
         self.retryable = retryable
 
-## ----------------------------------- NOT USED ------------------------------------------------------ 
+## --------------------------- Below: only ServerError is used elsewhere in the codebase -----------
+## (ServerError is raised/caught by server/manager.py; ConfigError, MemoryStoreError, StateError,
+## ValidationError are currently unused but kept as the intended typed-exception surface for
+## config/, memory/, state/, and input-validation call sites respectively.)
 
 class ConfigError(DASTAgentError):
     def __init__(self, message: str, **ctx: Any):
         super().__init__(message, code="CONFIG_ERROR", context=ctx)
 
 
-class MemoryError(DASTAgentError):
+class MemoryStoreError(DASTAgentError):
+    """Renamed from MemoryError, which shadowed the Python builtin MemoryError
+    (raised on real out-of-memory conditions) — `except MemoryError` after
+    importing this would have silently failed to catch real OOM errors."""
     def __init__(self, message: str, store: str = "", **ctx: Any):
         super().__init__(message, code="MEMORY_ERROR",
                          context={"store": store, **ctx})

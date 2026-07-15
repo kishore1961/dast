@@ -174,108 +174,84 @@ class ToolExecutor:
             except asyncio.TimeoutError:
                 duration_ms = (time.monotonic() - start) * 1000
                 error_msg = f"Timeout after {self._timeout}s"
-
-                session.mark_tool_used(tool_name)
-                self._metrics.increment("tools.timeout")
-                self._metrics.increment(f"tools.{tool_name}.failure")
-
-                await session.memory.record_tool_execution(
-                    tool_name=tool_name,
-                    server_name=server_name,
-                    reason=reason,
-                    input_data=None,
-                    output_data=None,
-                    duration_ms=duration_ms,
-                    success=False,
-                    error=error_msg,
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                )
-
-                # NEW: Update procedural skill (failure)
-                await self._update_procedural_skill(
-                    session.memory,
-                    tool_name,
-                    success=False,
-                )
-
-                # NEW: Refresh working memory
-                await session.memory.refresh_working_memory(
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                    allowed_skill_ids=self._registry.get_registered_skill_ids(),
-                    tech_stack=session.environment.discovered.technology_stack,
-                )
-                await session.memory.save_debug_snapshot(
-                    f"iteration_{session.iteration:03d}_{tool_name}_timeout",
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                    iteration=session.iteration,
-                )
-
-                await self._emitter.emit(EventType.TOOL_FAILED, {
-                    "tool": tool_name, "error": error_msg,
-                    "summary": f"{tool_name} timed out",
-                })
-
                 logger.error("Tool %s timed out after %ds", tool_name, self._timeout)
-                return ToolResult(
-                    tool_name=tool_name, server_name=server_name,
-                    success=False, duration_ms=duration_ms, error=error_msg,
+                return await self._handle_failure(
+                    session, tool_name, server_name, reason,
+                    error_msg, duration_ms,
+                    metric="tools.timeout", snapshot_suffix="timeout",
+                    summary=f"{tool_name} timed out",
                 )
 
             except Exception as e:
                 duration_ms = (time.monotonic() - start) * 1000
                 error_msg = str(e)
-
-                session.mark_tool_used(tool_name)
-                self._metrics.increment("tools.error")
-                self._metrics.increment(f"tools.{tool_name}.failure")
-
-                await session.memory.record_tool_execution(
-                    tool_name=tool_name,
-                    server_name=server_name,
-                    reason=reason,
-                    input_data=None,
-                    output_data=None,
-                    duration_ms=duration_ms,
-                    success=False,
-                    error=error_msg,
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                )
-
-                # NEW: Update procedural skill (failure)
-                await self._update_procedural_skill(
-                    session.memory,
-                    tool_name,
-                    success=False,
-                )
-
-                # NEW: Refresh working memory
-                await session.memory.refresh_working_memory(
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                    allowed_skill_ids=self._registry.get_registered_skill_ids(),
-                    tech_stack=session.environment.discovered.technology_stack,
-                )
-                await session.memory.save_debug_snapshot(
-                    f"iteration_{session.iteration:03d}_{tool_name}_error",
-                    target=session.environment.get_target(),
-                    surface_type=session.surface_type,
-                    iteration=session.iteration,
-                )
-
-                await self._emitter.emit(EventType.TOOL_FAILED, {
-                    "tool": tool_name, "error": error_msg,
-                    "summary": f"{tool_name} failed: {error_msg[:100]}",
-                })
-
                 logger.error("Tool %s failed: %s", tool_name, e)
-                return ToolResult(
-                    tool_name=tool_name, server_name=server_name,
-                    success=False, duration_ms=duration_ms, error=error_msg,
+                return await self._handle_failure(
+                    session, tool_name, server_name, reason,
+                    error_msg, duration_ms,
+                    metric="tools.error", snapshot_suffix="error",
+                    summary=f"{tool_name} failed: {error_msg[:100]}",
                 )
+
+    async def _handle_failure(
+        self,
+        session: Session,
+        tool_name: str,
+        server_name: str,
+        reason: str,
+        error_msg: str,
+        duration_ms: float,
+        metric: str,
+        snapshot_suffix: str,
+        summary: str,
+    ) -> ToolResult:
+        """Shared failure path for both TimeoutError and generic Exception —
+        was previously duplicated verbatim (~50 lines each) in execute()'s two
+        except branches, differing only in the metric name, debug-snapshot
+        suffix, and event summary text now passed in as parameters."""
+        target = session.environment.get_target()
+
+        session.mark_tool_used(tool_name)
+        self._metrics.increment(metric)
+        self._metrics.increment(f"tools.{tool_name}.failure")
+
+        await session.memory.record_tool_execution(
+            tool_name=tool_name,
+            server_name=server_name,
+            reason=reason,
+            input_data=None,
+            output_data=None,
+            duration_ms=duration_ms,
+            success=False,
+            error=error_msg,
+            target=target,
+            surface_type=session.surface_type,
+        )
+
+        await self._update_procedural_skill(session.memory, tool_name, success=False)
+
+        await session.memory.refresh_working_memory(
+            target=target,
+            surface_type=session.surface_type,
+            allowed_skill_ids=self._registry.get_registered_skill_ids(),
+            tech_stack=session.environment.discovered.technology_stack,
+        )
+        await session.memory.save_debug_snapshot(
+            f"iteration_{session.iteration:03d}_{tool_name}_{snapshot_suffix}",
+            target=target,
+            surface_type=session.surface_type,
+            iteration=session.iteration,
+        )
+
+        await self._emitter.emit(EventType.TOOL_FAILED, {
+            "tool": tool_name, "error": error_msg,
+            "summary": summary,
+        })
+
+        return ToolResult(
+            tool_name=tool_name, server_name=server_name,
+            success=False, duration_ms=duration_ms, error=error_msg,
+        )
 
     async def _update_semantic_from_env(
         self,

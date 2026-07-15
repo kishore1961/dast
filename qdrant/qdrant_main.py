@@ -2,8 +2,8 @@
 
 import json
 from pathlib import Path
-from qdrant_service import create_collection_if_not_exists, insert_records , list_collections , delete_collection
-from config import tools_data
+from qdrant.qdrant_service import create_collection_if_not_exists, insert_records, list_collections, delete_collection
+from qdrant.config import tools_data
 
 
 tools = tools_data()
@@ -31,6 +31,6 @@ if __name__ == "__main__":
     collections = list_collections()
     for col in collections:
         delete_collection(collection_name=col)
-        print(f"deleted {col} fro the collection")
+        print(f"deleted {col} from the collection")
     
     main()
