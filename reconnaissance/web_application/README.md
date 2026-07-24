@@ -1,6 +1,6 @@
 # Web Application Reconnaissance
 
-← Back to [reconnaissance/](../README.md)
+← Back to [reconnaissance/](../README.md) · design rationale & the plan this was built from: [plan.md](plan.md)
 
 ## Purpose
 
@@ -45,27 +45,113 @@ defer depth to that package. Cross-linked at the bottom.
 - **Active:** almost everything here — crawling, directory brute-forcing, parameter
   discovery, method probing — sends requests to the target.
 
+**What `--only-passive` actually allows in this domain:** unlike DNS/OSINT-style passive
+recon (zero packets to the target at all), a web application can't be fingerprinted
+without loading it at least once — so "passive" here means *the single unavoidable
+baseline homepage fetch (`http_probe`), plus analysis of that one response*, and nothing
+beyond it. Concretely, under `--only-passive`: `http_probe` runs (one GET to `/`);
+`tech_fingerprint` runs but only pattern-matches the already-fetched homepage (its
+favicon fetch and any external tool invocation are skipped — both are genuine extra
+requests); `cookies` and `third_party` run on already-captured data only; every other
+technique (including `wellknown`, which sends 3 *additional* requests for robots.txt/
+security.txt/sitemap.xml, so it doesn't qualify) is skipped entirely. In practice, a
+`--only-passive` run sends **exactly one HTTP request total** — verify this yourself via
+the `request_count` field in the consolidated JSON output, or `ctx.request_count` if
+calling into the module directly.
+
 ## Techniques
 
-| Technique | What it is | Why it matters (purpose) | P/A | Typical tools/methods | Output produced | Feeds downstream |
-|---|---|---|---|---|---|---|
-| **Live host / URL discovery** | Probe which discovered hosts actually serve HTTP(S) | Filters the raw host list down to real web targets | A | `httpx`, `httprobe` | Live URL list + status | Which hosts enter the pipeline |
-| **HTTP(S) fingerprinting** | Capture status codes, headers, server banners, titles | Quick triage of what each host is (redirect, login, API, 403) | A | `httpx`, curl | Per-host HTTP profile | Prioritization; tech stack |
-| **Tech-stack fingerprinting** | Identify CMS, framework, language, JS libs, server | Version+stack → known-CVE surface; guides targeted testing | P/A | `wappalyzer`, `whatweb`, header/JS analysis | `tech[]` per host | CVE correlation; enriches inventory |
-| **Crawling / spidering** | Follow links to enumerate reachable pages | Builds the URL map that everything else works from | A | `katana`, `hakrawler`, ZAP spider | URL/link graph | Feeds `attack_surface/` targets |
-| **robots.txt / sitemap / security.txt** | Read well-known files | They *advertise* hidden paths, sitemaps, and security contacts | P | HTTP GET | Disclosed paths + contacts | New URLs; contact for scope |
-| **Directory & file brute-force** | Guess hidden paths, backups, admin panels | Finds unlinked `/admin`, `.bak`, `config.php~`, dashboards | A | `feroxbuster`, `ffuf`, `gobuster` | Hidden path list | High-value URLs → pipeline |
-| **Parameter discovery** | Find hidden GET/POST params a page accepts | Hidden params are where injection/IDOR/mass-assignment hide | A | `arjun`, `paramspider`, `x8` | Param names per URL | Params → `attack_surface/` + agentic |
-| **API endpoint discovery** | Find REST/GraphQL/SOAP endpoints + schemas | APIs are a large, often under-tested attack surface | A | Swagger/OpenAPI fetch, GraphQL introspection, `kiterunner` | API routes + schema | API-specific testing |
-| **JS file analysis / endpoint mining** | Parse bundled JS for routes, params, secrets | JS leaks internal endpoints and API keys not linked anywhere | P/A | `LinkFinder`, `getJS`, `nuclei` js templates | Endpoints + secrets from JS | New URLs; secrets → cloud/leaks |
-| **Cookie / session enumeration** | Catalog cookies, flags, session mechanics | Reveals session tech and missing `Secure`/`HttpOnly` flags | A | HTTP inspection | Cookie inventory | `attack_surface/` cookie testing |
-| **HTTP method enumeration** | Discover allowed verbs (OPTIONS/TRACE/PUT/DELETE) | Dangerous methods (PUT, TRACE) can be direct findings | A | `OPTIONS` requests, `nmap http-methods` | Allowed-methods per URL | Method-based findings |
-| **Virtual-host enumeration** | Find vhosts served by the same IP via `Host` header | One IP can serve many apps; vhosts hide extra surface | A | `ffuf -H Host`, `gobuster vhost` | Vhost list | More hosts → pipeline |
-| **Auth-flow discovery** | Map login, SSO, OAuth/OIDC endpoints | Auth is the highest-value target; you must know its shape | A | Manual + crawl of `/login`, `.well-known/` | Auth endpoint map | Auth testing; agentic context |
-| **Error / stack-trace fingerprinting** | Trigger errors to leak framework/version/paths | Verbose errors leak stack, versions, internal paths | A | Malformed requests | Error signatures | Tech confirmation; findings |
-| **CMS-specific enum** | Enumerate WordPress plugins/themes, Drupal modules, etc. | CMS plugins are a huge, versioned CVE surface | A | `wpscan`, `droopescan` | Plugin/theme/version list | CVE correlation |
-| **Third-party integration mapping** | Identify analytics, payment, chat, tag managers | Third-party scripts expand the trust/supply-chain surface | P | JS/DOM inspection | Integration list | Supply-chain assessment |
-| **WAF fingerprinting** | Identify the WAF product in front of the app | Determines evasion needs and explains blocked results | A | `wafw00f` | WAF label | Scan tuning; agentic context |
+Every technique follows the **hybrid tool-optional model**: try its Primary tool, then
+Alternatives, then an always-available Python fallback — see
+[Tools & installation](#tools--installation) and [reconnaissance/tools.md](../tools.md) for
+the full per-tool install commands and the `httpx`-collision note.
+
+| # | Technique | What it is | Why it matters (purpose) | P/A | Primary → Alt → Python fallback | Output produced | Feeds downstream |
+|---|---|---|---|---|---|---|---|
+| 1 | **Live host / URL discovery** | Probe which discovered hosts actually serve HTTP(S) | Filters the raw host list down to real web targets | A | PD `httpx` → `httprobe` → async `httpx`(lib)/`requests` probe | Live URL list + status | Which hosts enter the pipeline |
+| 2 | **HTTP(S) + tech-stack fingerprinting** | Capture status/headers/banners/titles; identify CMS, framework, JS libs, server | Quick triage + version→CVE surface; guides targeted testing | P/A | `webanalyze` → `whatweb`/`nuclei`(tech) → regex (`TECH_PATTERNS`) + favicon `mmh3` hash | Per-host HTTP profile + `tech[]` | Prioritization; CVE correlation |
+| 3 | **Crawling / spidering** | Follow links to enumerate reachable pages | Builds the URL map everything else works from | A | `katana` → `hakrawler`/`gau`(passive)/ZAP spider → BFS crawler (`requests`+`bs4`, `playwright` for JS) | URL/link graph | Feeds `attack_surface/` targets |
+| 4 | **robots.txt / sitemap / security.txt** | Read well-known files | They *advertise* hidden paths, sitemaps, and security contacts | P | — → — → direct fetch + parse (`requests`) | Disclosed paths + contacts | New URLs; contact for scope |
+| 5 | **Directory & file brute-force** | Guess hidden paths, backups, admin panels | Finds unlinked `/admin`, `.bak`, `config.php~`, dashboards | A | `ffuf` → `feroxbuster`/`gobuster`/`dirsearch` → threaded `requests` + bundled wordlist + soft-404 calibration | Hidden path list | High-value URLs → pipeline |
+| 6 | **Parameter discovery** | Find hidden GET/POST params a page accepts | Hidden params are where injection/IDOR/mass-assignment hide | A | `arjun` → `x8`/`paramspider`(passive) → mine forms/links/JS + reflection probe | Param names per URL | Params → `attack_surface/` + agentic |
+| 7 | **API / GraphQL discovery** | Find REST/GraphQL/SOAP endpoints + schemas | APIs are a large, often under-tested attack surface | A | `kiterunner` → `graphw00f`/`clairvoyance`/`nuclei`(exposures) → fetch `/swagger.json`,`/openapi.json`,`/graphql`+introspection | API routes + schema | API-specific testing |
+| 8 | **JS file analysis / endpoint mining** | Parse bundled JS for routes, params, secrets | JS leaks internal endpoints and API keys not linked anywhere | P/A | `LinkFinder` → `SecretFinder`/`subjs`/`trufflehog` → fetch JS + regex (`SECRET_PATTERNS` + endpoint regex) | Endpoints + secrets from JS | New URLs; secrets → cloud/leaks |
+| 9 | **Cookie / session enumeration** | Catalog cookies, flags, session mechanics | Reveals session tech and missing `Secure`/`HttpOnly` flags | A | — → — → `Set-Cookie` inspection (adapts `extract_cookies_surface`) | Cookie inventory | `attack_surface/` cookie testing |
+| 10 | **HTTP method enumeration** | Discover allowed verbs (OPTIONS/TRACE/PUT/DELETE) | Dangerous methods (PUT, TRACE) can be direct findings | A | `nmap`(http-methods) → PD `httpx -x` → `OPTIONS`+per-verb probe (`requests`) | Allowed-methods per URL | Method-based findings |
+| 11 | **Virtual-host enumeration** | Find vhosts served by the same IP via `Host` header | One IP can serve many apps; vhosts hide extra surface | A | `ffuf -H Host` → `gobuster vhost` → `Host`-header fuzz vs baseline (`requests`) | Vhost list | More hosts → pipeline |
+| 12 | **Auth-flow discovery** | Map login, SSO, OAuth/OIDC endpoints | Auth is the highest-value target; you must know its shape | A | — → `nuclei`(oauth) → `.well-known` fetch + `extract_auth_endpoints`/`AUTH_PATTERNS` | Auth endpoint map | Auth testing; agentic context |
+| 13 | **Error / stack-trace fingerprinting** | Trigger errors to leak framework/version/paths | Verbose errors leak stack, versions, internal paths | A | — → `nuclei`(exposures) → malformed requests + stack-signature regex | Error signatures | Tech confirmation; findings |
+| 14 | **CMS-specific enum** | Enumerate WordPress plugins/themes, Drupal modules, etc. | CMS plugins are a huge, versioned CVE surface | A | `wpscan` → `droopescan`/`joomscan`/`CMSeek`/`nuclei`(cms) → path+version probe (`requests`) | Plugin/theme/version list | CVE correlation |
+| 15 | **Third-party integration mapping** | Identify analytics, payment, chat, tag managers | Third-party scripts expand the trust/supply-chain surface | P | `webanalyze` → `retire.js` → DOM/JS external-host extraction + classification | Integration list | Supply-chain assessment |
+| 16 | **WAF fingerprinting** | Identify the WAF product in front of the app | Determines evasion needs and explains blocked results | A | `wafw00f` → `nuclei`(waf) → header/block-page signature check | WAF label | Scan tuning; agentic context |
+| 17 | **Screenshotting** | Capture a rendered screenshot of each live host | Fast visual triage across many hosts (login pages, dashboards, defaults) | A | `gowitness` → `aquatone`/`EyeWitness` → `playwright`/`patchright` headless capture | Screenshot per host | Report/triage; prioritization |
+
+## Tools & installation
+
+Full per-tool install commands, the passive/active tag, and which tools are already
+installed in a given environment live in the shared registry:
+**[reconnaissance/tools.md](../tools.md#4-web-application--full-tool-tables)**. That file
+also documents the **`httpx` name collision** (the Python `httpx` library's CLI vs.
+ProjectDiscovery's `httpx` prober) — read it before wiring any code to a tool literally
+named `httpx`.
+
+You do not need to install anything to run this system: every technique has a pure-Python
+fallback (`requests`/`bs4`/`httpx`-library/`playwright`) that runs with zero external
+tools. Installing tools from the registry strengthens results automatically — no code
+changes required, `reconnaissance.tools.registry.ToolRegistry` detects them at runtime.
+
+## Architecture & how to run
+
+```
+reconnaissance/
+├── _config.py, _helpers.py, _storage.py, models.py   # shared across all recon domains
+├── tools/{catalog.py, registry.py}                     # the hybrid tool-optional engine
+└── web_application/
+    ├── orchestrator.py   # run_web_recon(): dependency-ordered, concurrent, isolated
+    ├── context.py         # WebReconContext: shared HTTP session + cross-technique state
+    ├── cli.py, __main__.py
+    ├── _patterns.py
+    ├── wordlists/common-lite.txt
+    └── techniques/        # one module per technique (#1-17), uniform run(ctx)->dict contract
+```
+
+**Run it:**
+
+```bash
+python -m reconnaissance.web_application --target http://testfire.net/
+python -m reconnaissance.web_application --target http://testfire.net/ --only-passive
+python -m reconnaissance.web_application --target http://testfire.net/ --techniques http_probe,tech_fingerprint,waf_detect
+python -m reconnaissance.web_application --target http://testfire.net/ --concurrency 5 --http-timeout 15
+```
+
+**How it works:**
+- Each technique module declares `NAME`, `PASSIVE`, `DEPENDS_ON`, `TOOLS` and exposes
+  `run(ctx) -> dict`. The orchestrator topologically sorts by `DEPENDS_ON` (e.g. `crawler`
+  feeds `param_discovery`/`js_recon`/`api_discovery`; `tech_fingerprint` feeds `cms_enum`),
+  then runs independent techniques concurrently in a thread pool.
+- A failure in one technique is caught and logged — it never aborts the run (same pattern
+  as `attack_surface/orchestration.py`'s `_run_safe`).
+- **Scope guard**: every active request is checked against an in/out-of-scope allowlist
+  before sending (fail-closed). `--only-passive` skips every technique tagged `PASSIVE =
+  False` entirely — zero touches to the target.
+- **Politeness**: concurrency cap, per-request timeout, retry, and User-Agent are set in
+  `_config.py` (env-overridable — see below) and applied through one shared HTTP session.
+- **Telemetry**: `request_count` (a real `ReconResult` field, included in `to_dict()` and
+  printed in the CLI summary) records how many HTTP requests the run actually sent — the
+  web-domain counterpart to `domain_dns`/`certificates_identity`'s `query_count`. Under
+  `--only-passive` it settles at exactly 1 (the single baseline `http_probe` GET).
+- **Output**: `Output/<hostname>/recon/web_application/<technique>.json` per technique, plus
+  a consolidated `Output/<hostname>/recon/web_application.json` — shaped
+  (`urls[]`/`tech[]`/`endpoints[]`/`params[]`/`findings[]`) to merge into the
+  `asset_inventory.json` schema defined in
+  [aggregation_correlation/README.md](../aggregation_correlation/README.md).
+
+**Env knobs** (see repo-root `.env.example`): `RECON_CONCURRENCY`, `RECON_WORDLIST_DIR`,
+`RECON_HTTP_TIMEOUT`, `RECON_USER_AGENT`, `HTTPX_PD_BIN` (disambiguates the `httpx`
+collision — see `tools.md` §2). The `--http-timeout` CLI flag is threaded straight into
+`run_web_recon(..., http_timeout=)` per call — it does **not** mutate the module-level
+`_config` global, so repeated in-process calls (e.g. `recon.py`, the `bench/` harness)
+can't contaminate each other's timeout.
 
 ## What this feeds downstream
 
@@ -78,24 +164,41 @@ defer depth to that package. Cross-linked at the bottom.
   and the leaks tracker.
 - **WAF presence** is recorded so the agentic stage's memory knows a WAF is in play.
 
-## Planned module layout (future code)
+## Module layout (implemented)
 
 ```
 web_application/
 ├── __init__.py
-├── http_probe.py         # live-host detection + HTTP fingerprint (httpx-style)
-├── tech_fingerprint.py   # CMS/framework/lib/server identification
-├── crawler.py            # lightweight breadth crawl (defers depth to attack_surface/)
-├── wellknown.py          # robots.txt / sitemap.xml / security.txt
-├── content_bruteforce.py # directory & file brute-forcing
-├── param_discovery.py    # hidden parameter mining
-├── api_discovery.py      # REST/GraphQL/SOAP + Swagger/OpenAPI + introspection
-├── js_recon.py           # JS endpoint & secret mining (lightweight; attack_surface/ does depth)
-├── methods_vhosts.py     # HTTP method + virtual-host enumeration
-└── waf_detect.py         # WAF fingerprinting
+├── __main__.py            # `python -m reconnaissance.web_application`
+├── cli.py                 # argument parsing
+├── orchestrator.py        # run_web_recon(): dependency order + concurrency + isolation
+├── context.py             # WebReconContext: shared session/config/registry/state
+├── _patterns.py           # web-specific regexes, extends attack_surface/_patterns.py
+├── wordlists/common-lite.txt
+└── techniques/
+    ├── http_probe.py          # #1
+    ├── tech_fingerprint.py    # #2 (+ favicon mmh3 hash)
+    ├── crawler.py             # #3
+    ├── wellknown.py           # #4
+    ├── content_bruteforce.py  # #5 (+ soft-404 calibration)
+    ├── param_discovery.py     # #6
+    ├── api_discovery.py       # #7
+    ├── js_recon.py            # #8
+    ├── cookies.py             # #9
+    ├── methods.py             # #10
+    ├── vhosts.py               # #11
+    ├── auth_flow.py            # #12
+    ├── error_fingerprint.py    # #13
+    ├── cms_enum.py             # #14
+    ├── third_party.py          # #15
+    ├── waf_detect.py           # #16
+    └── screenshot.py           # #17
 ```
 
-Writes to `Output/<hostname>/recon/web_application/*.json`.
+Writes to `Output/<hostname>/recon/web_application/*.json` (+ consolidated
+`web_application.json`). Shared infra (`_config.py`, `_helpers.py`, `_storage.py`,
+`models.py`, `tools/`) lives one level up in `reconnaissance/` — see
+[reconnaissance/README.md §6](../README.md#6-planned-future-code-layout).
 
 ## Legal & scope caution
 

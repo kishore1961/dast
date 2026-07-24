@@ -1,6 +1,6 @@
 # Domain & DNS Reconnaissance
 
-← Back to [reconnaissance/](../README.md)
+← Back to [reconnaissance/](../README.md) · design rationale & the plan this was built from: [plan.md](plan.md)
 
 ## Purpose
 
@@ -25,20 +25,23 @@ proofs-of-concept — are the ones most likely to be unpatched and exploitable.
 
 ## Techniques
 
-| Technique | What it is | Why it matters (purpose) | P/A | Typical tools/methods | Output produced | Feeds downstream |
-|---|---|---|---|---|---|---|
-| **Subdomain enum (passive)** | Collect known subdomains from CT logs & DNS aggregators | Fastest, stealthiest way to expand the target from 1 host to hundreds | P | crt.sh, SecurityTrails, Shodan, VirusTotal, `subfinder`, `amass` (passive) | Candidate subdomain list | New hosts → `attack_surface/` per host |
-| **Subdomain enum (brute-force)** | Guess subdomains from a wordlist, resolve each | Finds unlisted names that never appeared in public sources | A | `puredns`, `massdns`, `gobuster dns`, `amass` (active) | Resolved subdomains | New hosts → pipeline |
-| **Permutation / altdns** | Mutate known names (`dev-`, `-old`, `staging.`) and resolve | Finds sibling environments next to a known host | A | `altdns`, `dnsgen`, `gotator` | Additional resolved names | New hosts → pipeline |
-| **DNS record enum** | Query A/AAAA/MX/TXT/NS/SOA/CNAME records | Maps names→IPs, reveals mail/infra providers and hidden hosts in TXT | P | `dig`, `dnsx`, `dnsrecon` | Per-host record set | IPs → network recon; providers → cloud recon |
-| **SPF / DMARC / DKIM** | Read email-auth TXT records | Reveals mail infra, third-party senders, and spoofability (phishing risk) | P | `dig txt`, `dmarcian` | Mail-policy facts | Email OSINT; spoofing assessment |
-| **Reverse DNS / PTR** | Resolve IPs back to names | Discovers other hostnames sharing the target's IP ranges | P | `dig -x`, `dnsx -ptr` | Hostnames per IP | More hosts → pipeline |
-| **WHOIS** | Registrar/registrant/dates/name servers for a domain | Establishes ownership, finds related domains, org contacts | P | `whois`, RDAP, WhoisXML | Ownership + related domains | Scope validation; more root domains |
-| **Zone transfer (AXFR)** | Ask a name server for its entire zone | A misconfigured NS hands you *every* record at once — jackpot | A | `dig axfr @ns`, `dnsrecon -a` | Full zone dump (rare) | Massive host expansion |
-| **Subdomain takeover detection** | Find dangling CNAMEs pointing to unclaimed cloud resources | A *directly exploitable* finding — you can claim the resource and serve content on their domain | A | `subjack`, `nuclei` takeover templates, manual fingerprinting | Takeover candidates | **High-priority finding** → aggregation |
-| **Wildcard DNS detection** | Detect `*.target` resolving everything to one IP | Prevents brute-force false positives; must be handled before enum | A | resolve a random name; compare | Wildcard flag | Cleans subdomain results |
-| **DNSSEC check** | Whether the zone is signed (DS/RRSIG present) | Signals infra maturity; unsigned zones enable some spoofing | P | `dig +dnssec`, `delv` | DNSSEC status | Infra assessment |
-| **Historical / passive DNS** | Records that *used* to exist for the domain | Finds decommissioned-but-still-live hosts and old IPs | P | SecurityTrails history, PassiveTotal, DNSDB | Historical name/IP pairs | More hosts; stale-asset hunting |
+Every technique follows the same **hybrid tool-optional model** established in
+`web_application/`: try its Primary tool, then Alternatives, then an always-available
+Python fallback — see [Tools & installation](#tools--installation) and
+[reconnaissance/tools.md](../tools.md#5-domain--dns--full-tool-tables)
+for full install commands.
+
+| # | Technique | What it is | Why it matters (purpose) | P/A | Primary → Alt → Python fallback | Output produced | Feeds downstream |
+|---|---|---|---|---|---|---|---|
+| 1 | **Subdomain enum (passive)** | Collect known subdomains from CT logs & DNS aggregators (+ optional historical/passive-DNS sources if an API key is configured) | Fastest, stealthiest way to expand the target from 1 host to hundreds | P | crt.sh JSON API (no tool) → `subfinder`(passive) ✓here → same as primary, no tool needed | Candidate subdomain list | New hosts → `attack_surface/` per host |
+| 2 | **Subdomain enum (brute-force)** | Guess subdomains from a wordlist, resolve each | Finds unlisted names that never appeared in public sources | A | `puredns`/`massdns` → `amass`(active)/`gobuster dns` → threaded `dnspython` resolution + bundled wordlist, calibrated against the wildcard baseline (#9) | Resolved subdomains | New hosts → pipeline |
+| 3 | **Permutation / altdns** | Mutate known names (`dev-`, `-old`, `staging.`) and resolve | Finds sibling environments next to a known host | A | `altdns`/`dnsgen`/`gotator` → — → Python mutation generator + `dnspython` resolve | Additional resolved names | New hosts → pipeline |
+| 4 | **DNS record enum + SPF/DMARC/DKIM + DNSSEC** | Query A/AAAA/MX/TXT/NS/SOA/CNAME records, parse email-auth TXT records, check DS/RRSIG presence | Maps names→IPs, reveals mail/infra providers, hidden hosts in TXT, spoofability risk, and signing maturity | P | `dig` ✓here → `dnsx`/`dnsrecon` → `dnspython` query | Per-host record set + mail-policy facts + DNSSEC status | IPs → network recon; providers → cloud recon |
+| 5 | **Reverse DNS / PTR** | Resolve IPs back to names | Discovers other hostnames sharing the target's IP ranges | P | `dig -x` ✓here → `dnsx -ptr` → `dnspython` PTR query per discovered IP | Hostnames per IP | More hosts → pipeline |
+| 6 | **WHOIS** | Registrar/registrant/dates/name servers for a domain | Establishes ownership, finds related domains, org contacts | P | RDAP via `requests` (no tool) → `whois` binary → hand-rolled RFC 3912 socket client | Ownership + related domains | Scope validation; more root domains |
+| 7 | **Zone transfer (AXFR)** | Ask a name server for its entire zone | A misconfigured NS hands you *every* record at once — jackpot (properly configured servers simply refuse — no harm either way) | A | `dig axfr @ns` ✓here → `dnsrecon -a` → `dnspython` AXFR query | Full zone dump (rare) | Massive host expansion |
+| 8 | **Subdomain takeover detection** | Find dangling CNAMEs pointing to unclaimed cloud resources | A *directly exploitable* finding — you can claim the resource and serve content on their domain | A | `subjack` → `nuclei`(takeover templates) → CNAME-chain resolution matched against a bundled fingerprint DB (~20 major providers) | Takeover candidates | **High-priority finding** → aggregation |
+| 9 | **Wildcard DNS detection** | Detect `*.target` resolving everything to one IP | Prevents brute-force false positives; must be handled before enum | A | — → — → `dnspython` resolve of a random UUID-prefixed subdomain, compared like `content_bruteforce`'s soft-404 calibration | Wildcard flag | Calibrates #2 |
 
 ## What this feeds downstream
 
@@ -51,22 +54,54 @@ proofs-of-concept — are the ones most likely to be unpatched and exploitable.
 - **Related domains (WHOIS) →** [aggregation_correlation/](../aggregation_correlation/README.md)
   for scope decisions (is this new domain in scope?).
 
-## Planned module layout (future code)
+## Tools & installation
+
+Full per-tool install commands and what's already installed in a given environment
+live in the shared registry:
+**[reconnaissance/tools.md](../tools.md#5-domain--dns--full-tool-tables)**.
+Nothing needs to be installed to run this system — every technique has a pure-Python
+fallback (`dnspython` + `requests`, both regular dependencies) that runs with zero
+external tools; installing `subfinder`/`dig`/etc. strengthens results automatically.
+
+## Architecture & how to run
 
 ```
-domain_dns/
-├── __init__.py
-├── subdomain_enum.py     # passive (CT/aggregators) + active (brute/permutation)
-├── dns_records.py        # A/AAAA/MX/TXT/NS/SOA/CNAME/SPF/DMARC/DKIM enumeration
-├── reverse_dns.py        # PTR sweeps over discovered IP ranges
-├── whois_lookup.py       # WHOIS/RDAP + related-domain extraction
-├── zone_transfer.py      # AXFR attempts against each NS
-├── takeover.py           # dangling-CNAME fingerprinting (uses _patterns.py signatures)
-└── wildcard.py           # wildcard detection + result cleaning
+reconnaissance/domain_dns/
+├── context.py          # DnsReconContext: dnspython resolver, scope guard, discovered state, query_count
+├── models.py            # SubdomainRecord, DomainProfile, DnsReconResult
+├── orchestrator.py      # run_domain_recon(): dependency-ordered, concurrent, isolated (shares _orchestrator_base.py with web_application/)
+├── cli.py, __main__.py
+├── _patterns.py          # takeover fingerprint DB, SPF/DMARC/DKIM parse patterns
+├── wordlists/subdomains-lite.txt
+└── techniques/           # one module per technique (#1-9), same uniform run(ctx)->dict contract as web_application/
 ```
 
-Each function returns normalized records and writes to
-`Output/<hostname>/recon/domain_dns/*.json` via the module's `_storage.py`.
+**Run it:**
+
+```bash
+python -m reconnaissance.domain_dns --target testfire.net
+python -m reconnaissance.domain_dns --target testfire.net --only-passive
+python -m reconnaissance.domain_dns --target testfire.net --techniques subdomain_enum_passive,dns_records,whois_lookup
+```
+
+**How it works:** same model as [web_application/](../web_application/README.md#architecture--how-to-run)
+— dependency-ordered layers (`_orchestrator_base.topological_layers()`, shared between
+both domains), concurrent execution within a layer, one technique's failure never
+aborts the run, `--only-passive` skips every `PASSIVE = False` technique. `query_count`
+(the DNS-domain equivalent of `web_application`'s `request_count`) tracks how many DNS
+queries/HTTP lookups were actually sent — the same "how gentle was this run" telemetry.
+It counts more than just resolver queries: WHOIS (RDAP + raw-socket) and subdomain-takeover
+HTTP verification do their own network I/O outside the resolver, and each calls
+`ctx.record_query()` so those touches show up in the count too (rather than silently
+under-reporting a WHOIS-heavy run).
+
+**Output:** `Output/<hostname>/recon/domain_dns/<technique>.json` per technique, plus a
+consolidated `Output/<hostname>/recon/domain_dns.json` — same convention as
+`web_application/`, different `domain=` argument to the same `_storage.py` functions.
+
+**Env knobs** (see repo-root `.env.example`): `RECON_DNS_RESOLVERS` (comma-separated,
+default: system resolver), `RECON_DNS_TIMEOUT` (default 5s — DNS queries are much
+faster than HTTP, so this is separate from `RECON_HTTP_TIMEOUT`).
 
 ## Legal & scope caution
 

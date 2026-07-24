@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 Output/
 outputs/
+recon_output/
 dast.egg-info/
 scanner/cookies.json
 pentesting_tools/sqli/scan_results/

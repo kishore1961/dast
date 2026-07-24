@@ -1,6 +1,6 @@
 # Content & Data Discovery
 
-← Back to [reconnaissance/](../README.md)
+← Back to [reconnaissance/](../README.md) · design rationale & the plan this was built from: [plan.md](plan.md)
 
 ## Purpose
 

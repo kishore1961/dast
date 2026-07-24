@@ -1,16 +1,24 @@
 # reconnaissance/
 
+> Design rationale & the plan this module was built from: **[plan.md](plan.md)**. This
+> README covers *what exists and how to run it*; `plan.md` covers *why it's built this way*.
+
 The **reconnaissance module** for this DAST/VAPT system. Reconnaissance ("recon") is the
 first thing a professional pentester does on any engagement: before you attack anything,
 you build a complete map of what the target actually *is* — every domain, subdomain, IP,
 open port, live host, hidden endpoint, exposed cloud bucket, leaked credential, and
 harvested email that belongs to it.
 
-> **Status: documentation-first.** This folder currently contains **only READMEs** — a
-> professional recon playbook describing *what* each recon activity is, *why* it matters,
-> and *how* it helps in security testing. No Python is implemented yet. Each sub-README
-> ends with a **Planned module layout** section describing the code a later pass will add,
-> so the architecture is fixed even though the collectors aren't written.
+> **Status: partially implemented.** This started documentation-first. **Six of the eight
+> domains are now built and verified** — **Domain & DNS**, **Certificates & Identity**,
+> **Web Application**, **Network & Infrastructure**, **Cloud & Third-party**, and
+> **Content & Data Discovery** — and the repo-root
+> **[`recon.py`](#running-the-implemented-domains-today-reconpy)** runs all six against
+> one target in a single command (see §5). The remaining two domains — **Email & People
+> (OSINT)** and **Aggregation & Correlation** — stay documentation-first: each of those
+> sub-READMEs still ends with a **Planned module layout** section describing the code a
+> later pass will add, so the architecture is fixed even though those collectors aren't
+> written.
 
 ---
 
@@ -83,16 +91,16 @@ everything the rest of this repo already does is phase 5+.
 
 Web and web-application targets only — **mobile app binary analysis is out of scope.**
 
-| Domain | Purpose in one line | README |
-|---|---|---|
-| **Domain & DNS** | Find every domain/subdomain and DNS fact about the target | [domain_dns/](domain_dns/README.md) |
-| **Network & Infrastructure** | Find which hosts/ports/services are actually listening | [network_infrastructure/](network_infrastructure/README.md) |
-| **Web Application** | Discover the hosts, paths, params, and tech stack of the web layer | [web_application/](web_application/README.md) |
-| **Content & Data Discovery** | Find what the target leaks about itself elsewhere (dorks, repos, archives) | [content_discovery/](content_discovery/README.md) |
-| **Email & People (OSINT)** | Harvest emails, employees, and breach exposure for the human attack surface | [email_people_osint/](email_people_osint/README.md) |
-| **Certificates & Identity** | Mine TLS certificates as a data source (subdomains, weak crypto, mTLS) | [certificates_identity/](certificates_identity/README.md) |
-| **Cloud & Third-party** | Find exposed buckets, SaaS, CI/CD, and leaked keys | [cloud_thirdparty/](cloud_thirdparty/README.md) |
-| **Aggregation & Correlation** | Merge all of the above into one scored asset inventory | [aggregation_correlation/](aggregation_correlation/README.md) |
+| Domain | Purpose in one line | README | Status |
+|---|---|---|---|
+| **Domain & DNS** | Find every domain/subdomain and DNS fact about the target | [domain_dns/](domain_dns/README.md) | ✅ built |
+| **Network & Infrastructure** | Find which hosts/ports/services are actually listening | [network_infrastructure/](network_infrastructure/README.md) | ✅ built |
+| **Web Application** | Discover the hosts, paths, params, and tech stack of the web layer | [web_application/](web_application/README.md) | ✅ built |
+| **Content & Data Discovery** | Find what the target leaks about itself elsewhere (dorks, repos, archives) | [content_discovery/](content_discovery/README.md) | ✅ built |
+| **Email & People (OSINT)** | Harvest emails, employees, and breach exposure for the human attack surface | [email_people_osint/](email_people_osint/README.md) | planned |
+| **Certificates & Identity** | Mine TLS certificates as a data source (subdomains, weak crypto, mTLS) | [certificates_identity/](certificates_identity/README.md) | ✅ built |
+| **Cloud & Third-party** | Find exposed buckets, SaaS, CI/CD, and leaked keys | [cloud_thirdparty/](cloud_thirdparty/README.md) | ✅ built |
+| **Aggregation & Correlation** | Merge all of the above into one scored asset inventory | [aggregation_correlation/](aggregation_correlation/README.md) | planned |
 
 Suggested reading order matches the phase model: Domain & DNS → Certificates → Network →
 Web Application → Content Discovery → Cloud → Email/People → Aggregation.
@@ -132,6 +140,49 @@ URLs, and parameters — which then feed the pipeline that already exists.
 > **This wiring is documented, not implemented, in this pass.** No change is made to
 > `main.py` or `run_e2e.py`. A later pass iterates `asset_inventory.json`'s `assets[]` and
 > feeds each host into `extract_all_attack_surfaces()` / `ZAPScanner`.
+
+### Running the implemented domains today: `recon.py`
+
+The repo-root **`recon.py`** is the single entry point that runs every *built* domain
+against one target — matching the existing `main.py` / `run_e2e.py` / `report_html.py`
+convention of root-level orchestration scripts.
+
+```bash
+python recon.py                                          # reads TARGET_URL from .env
+python recon.py --target testfire.net                    # bare domain OR full URL, either works
+python recon.py --only-passive                           # narrows all six domains at once
+python recon.py --skip domain_dns,certificates_identity  # run a subset
+```
+
+It runs the six built domains **in phase-model order** (§3) — `domain_dns` →
+`certificates_identity` → `web_application` → `network_infrastructure` →
+`cloud_thirdparty` → `content_discovery` — against the *same single target*.
+`network_infrastructure` runs
+before `cloud_thirdparty` (and after `certificates_identity`) since its TLS-inspection
+technique delegates back into `certificates_identity`'s own orchestrator (see
+[network_infrastructure/README.md](network_infrastructure/README.md)'s ownership note) —
+running it after `certificates_identity` keeps the phase-model reading order intuitive,
+though the two calls are independent (`network_infrastructure` invokes `run_cert_recon`
+itself, it doesn't reuse step 2's result). Each domain's run is isolated: one domain
+failing entirely (e.g. no network) never prevents the others, the same "one technique's
+failure never aborts the run" philosophy each orchestrator already uses internally.
+
+**Scope, stated honestly:**
+
+- It runs all six domains against the **one** given target. It does **not** yet fan
+  `web_application`/`network_infrastructure`/`cloud_thirdparty`/`content_discovery` out
+  across every subdomain `domain_dns` discovers — that cross-domain
+  target-expansion is the integration described above, still *documented, not wired*
+  (wikipedia.org alone turned up 753 subdomains in testing, so blind fan-out would make
+  runtime unpredictable). `recon.py` keeps that status quo; it doesn't change it.
+- It writes **`Output/<hostname>/recon/summary.json`** — a lightweight, this-run-only
+  cross-domain summary (per-domain technique counts, all findings merged and sorted by
+  severity, discovered subdomain/hostname lists). This is deliberately **not** the full
+  `asset_inventory.json` schema defined in
+  [aggregation_correlation/](aggregation_correlation/README.md) (scope validation,
+  `assets[].risk_score`, `leaks`, `cloud_assets`, change detection). That remains a
+  separate, not-yet-built domain; a partial imitation of its schema here would be worse
+  than clearly not claiming to be it.
 
 ---
 

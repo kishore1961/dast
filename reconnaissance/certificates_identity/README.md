@@ -1,6 +1,6 @@
 # Certificates & Identity Reconnaissance
 
-← Back to [reconnaissance/](../README.md)
+← Back to [reconnaissance/](../README.md) · design rationale & the plan this was built from: [plan.md](plan.md)
 
 ## Purpose
 
@@ -31,14 +31,24 @@ separately because "the certificate" is a distinct object worth mining in its ow
 
 ## Techniques
 
-| Technique | What it is | Why it matters (purpose) | P/A | Typical tools/methods | Output produced | Feeds downstream |
-|---|---|---|---|---|---|---|
-| **CT log mining** | Pull all logged certs for the domain | The #1 passive subdomain source; finds internal-named hosts early | P | crt.sh, `certspotter`, Censys, `subfinder` (CT sources) | Cert list + hostnames | Subdomains → [domain_dns/](../domain_dns/README.md) |
-| **SAN / CN enumeration** | Extract every hostname a cert is valid for | One cert can reveal dozens of related subdomains at once | P | Parse CT results; `openssl x509 -text` | Hostname set per cert | New hosts → pipeline |
-| **Cert chain / issuer inspection** | Read issuer, chain, validity dates | Expired/mis-issued/self-signed certs are direct findings | P/A | `openssl s_client`, `sslscan`, `testssl.sh` | Chain + validity report | Weak-config findings |
-| **Weak-crypto detection** | Flag weak sig algorithms, short keys, deprecated protocols | Reportable TLS weakness; may enable downgrade attacks | A | `testssl.sh`, `sslscan` | Cipher/protocol report | Findings → aggregation |
-| **Client-cert / mTLS detection** | Detect endpoints requiring a client certificate | Identifies strongly-authenticated surfaces (and which aren't) | A | TLS handshake analysis | mTLS flag per endpoint | Auth-surface mapping |
-| **Wildcard cert analysis** | Detect `*.target` certs and their scope | Wildcards hint at large subdomain spaces to enumerate | P | CT parsing | Wildcard scope | Guides brute-force in domain_dns |
+Every technique follows the same **hybrid tool-optional model** established in
+`web_application/`/`domain_dns/`: try its Primary tool, then Alternatives, then an
+always-available Python fallback — see [Tools & installation](#tools--installation) and
+[reconnaissance/tools.md](../tools.md#6-certificates--identity--full-tool-tables) for
+full install commands.
+
+Merged from the original 6-row table: **SAN/CN enumeration** and **cert chain/issuer
+inspection** are one technique (#2) — extracting hostnames and reading issuer/validity
+are the same "parse this certificate" operation, just different fields of the same
+result. **Wildcard cert analysis** is folded into **CT log mining** (#1) — it's pure
+analysis of already-fetched CT records, no separate fetch needed.
+
+| # | Technique | What it is | Why it matters (purpose) | P/A | Primary → Alt → Python fallback | Output produced | Feeds downstream |
+|---|---|---|---|---|---|---|---|
+| 1 | **CT log mining (+ wildcard analysis)** | Pull all logged certs for the domain; flag wildcard (`*.target`) entries | The #1 passive subdomain source; finds internal-named hosts early; wildcards hint at large subdomain spaces | P | crt.sh JSON API (no tool) → certspotter JSON API (no tool) → same as primary, no tool needed | Cert list + hostnames + wildcard flags | Subdomains → [domain_dns/](../domain_dns/README.md) |
+| 2 | **SAN/CN + chain/issuer inspection** | Live handshake: extract every hostname a cert is valid for, read issuer/chain/validity dates | One cert reveals dozens of related subdomains; expired/mis-issued certs and CN/SAN-vs-requested-hostname mismatches are direct findings | P *(a single default handshake — the same minimal, unavoidable baseline as `web_application/http_probe`'s one GET)* | `openssl s_client` ✓here → `sslscan`/`testssl.sh` → Python `ssl` socket + `cryptography.x509` parse | Hostname set + chain + validity report | New hosts → pipeline; weak-config findings |
+| 3 | **Weak-crypto detection** | Flag weak sig algorithms, short keys, deprecated protocols | Reportable TLS weakness; may enable downgrade attacks | A | `openssl s_client` (per-protocol) ✓here → `sslscan`/`testssl.sh` → Python `ssl` protocol-restricted contexts + cert signature/key-size check | Cipher/protocol report | Findings → aggregation |
+| 4 | **Client-cert / mTLS detection** | Detect endpoints requiring a client certificate | Identifies strongly-authenticated surfaces (and which aren't) | A | — → — → Python `ssl` handshake-behavior probe (best-effort) | mTLS flag | Auth-surface mapping |
 
 ## What this feeds downstream
 
@@ -48,19 +58,60 @@ separately because "the certificate" is a distinct object worth mining in its ow
 - **mTLS-required endpoints** are flagged so the downstream scanner doesn't waste effort
   where it can't authenticate, and so those endpoints are noted as higher-assurance.
 
-## Planned module layout (future code)
+## Tools & installation
+
+Full per-tool install commands and what's already installed in a given environment
+live in the shared registry:
+**[reconnaissance/tools.md](../tools.md#6-certificates--identity--full-tool-tables)**.
+Nothing needs to be installed to run this system — every technique has a pure-Python
+fallback (`cryptography` + stdlib `ssl` + `requests`, all regular dependencies) that
+runs with zero external tools; installing `openssl`/`sslscan`/`testssl.sh` strengthens
+results automatically.
+
+## Architecture & how to run
 
 ```
-certificates_identity/
-├── __init__.py
-├── ct_logs.py         # crt.sh / Censys / certspotter CT mining → hostnames
-├── cert_inspect.py    # live chain/issuer/validity inspection
-├── tls_weakness.py    # weak cipher/protocol/signature detection (shares network_infrastructure/tls_inspect.py)
-└── mtls_detect.py     # client-certificate requirement detection
+reconnaissance/certificates_identity/
+├── context.py           # CertReconContext: query_count, ct_records, live_cert, live_cipher_info, profile
+├── models.py             # CertRecord, LiveCertInfo, CertificateProfile, CertIdentityResult
+├── orchestrator.py       # run_cert_recon(): dependency-ordered, concurrent, isolated (shares _orchestrator_base.py with the other domains)
+├── cli.py, __main__.py
+├── _patterns.py            # weak signature algorithms, min RSA key size, deprecated protocol list
+└── techniques/             # one module per technique (#1-4), same uniform run(ctx)->dict contract
 ```
 
-Writes to `Output/<hostname>/recon/certificates_identity/*.json`; discovered hostnames are
-also contributed to the shared subdomain set.
+**Run it:**
+
+```bash
+python -m reconnaissance.certificates_identity --target testfire.net
+python -m reconnaissance.certificates_identity --target testfire.net --only-passive
+```
+
+**How it works:** same model as
+[domain_dns/](../domain_dns/README.md#architecture--how-to-run) — dependency-ordered
+layers (`_orchestrator_base.topological_layers()`, shared across all three built
+domains), one technique's failure never aborts the run, `--only-passive` skips every
+`PASSIVE = False` technique. Under `--only-passive`, exactly `ct_logs` and
+`cert_inspect` run — CT-log data plus **one** live TLS handshake total, tracked via
+`query_count` (the same "how gentle was this run" telemetry as `domain_dns`'s
+`query_count`/`web_application`'s `request_count`).
+
+**A real, environment-dependent limitation, not hidden:** OpenSSL 3.x disables legacy
+TLS protocols/ciphers by default at its "security level." Whether `tls_weakness.py` can
+even *attempt* a TLS 1.0/1.1 downgrade depends on the local OpenSSL build — its output
+reports `protocol_downgrade_testable` per protocol so "couldn't test" is never silently
+reported as "confirmed secure."
+
+**Output:** `Output/<hostname>/recon/certificates_identity/<technique>.json` per
+technique, plus a consolidated `Output/<hostname>/recon/certificates_identity.json` —
+same convention as the other two domains. Discovered hostnames are available for a
+future `domain_dns` cross-feed (documented, not wired — same as the rest of this
+module's inter-domain integration).
+
+**Env knobs** (see repo-root `.env.example`): `RECON_TLS_TIMEOUT` (default 10s) — this
+domain's TLS-handshake timeout. It is deliberately **its own** constant, not derived from
+`RECON_DNS_TIMEOUT`: DNS and TLS are unrelated operations and their configs shouldn't be
+implicitly coupled.
 
 ## Legal & scope caution
 
