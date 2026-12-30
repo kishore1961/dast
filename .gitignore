@@ -12,3 +12,5 @@ pentesting_tools/sqli/scan_results/
 agent.log
 scan_results/
 .pytest_cache/
+debug/
+iterations/
